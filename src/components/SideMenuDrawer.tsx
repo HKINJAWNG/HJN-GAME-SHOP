@@ -11,7 +11,6 @@ import {
   Smartphone,
   Volume2,
   VolumeX,
-  ShieldCheck,
   Trophy,
   Gift,
   FileText,
@@ -92,12 +91,6 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
     { id: 'privacy', label: 'Privacy Policy', icon: Lock, action: () => onNavigate('privacy') },
     { id: 'terms', label: 'Terms & Conditions', icon: FileText, action: () => onNavigate('terms') },
     { id: 'account-deletion', label: 'Delete Account', icon: Trash2, action: () => onNavigate('account-deletion') },
-    {
-      id: 'admin',
-      label: 'Admin Panel',
-      icon: ShieldCheck,
-      action: () => onNavigate('admin'),
-    },
   ];
 
   return (

@@ -608,7 +608,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-xs sm:text-sm font-bold text-[#FACC15] tabular-nums whitespace-nowrap">
+                    <span className="font-price text-sm font-extrabold text-[#FACC15] tabular-nums whitespace-nowrap">
                       +{tx.amountMmk.toLocaleString()} Ks
                     </span>
                     <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
@@ -779,7 +779,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 {selectedOrder.promoCode && selectedOrder.discountMmk ? (
                   <div className="flex items-center justify-between gap-2 text-emerald-300">
                     <span>Promo ({selectedOrder.promoCode})</span>
-                    <span className="font-mono font-bold tabular-nums">
+                    <span className="font-price font-extrabold tabular-nums">
                       -{selectedOrder.discountMmk.toLocaleString()} Ks
                     </span>
                   </div>
@@ -913,7 +913,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
                 <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
                   <span className="text-[#94A3B8]">ပမာဏ</span>
-                  <span className="font-mono text-sm font-extrabold text-[#FACC15] tabular-nums">
+                  <span className="font-price text-base font-extrabold text-[#FACC15] tabular-nums">
                     +{selectedTx.amountMmk.toLocaleString()} Ks
                   </span>
                 </div>

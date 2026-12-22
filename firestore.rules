@@ -50,13 +50,73 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function emailToKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_').replace('_+', '_').replace('^_+|_+$', '');
+    }
+
+    function isBootstrapOwnerEmail() {
       return isSignedIn()
         && request.auth.token.get('email_verified', false) == true
-        && (
-          request.auth.token.get('email', '') == 'hjngameshop@gmail.com' ||
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        );
+        && request.auth.token.get('email', '').lower() in [
+          'evankumreng1965@gmail.com',
+          'hjngameshop@gmail.com'
+        ];
+    }
+
+    function hasActiveAllowlist() {
+      return isSignedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') is string
+        && exists(/databases/$(database)/documents/adminAllowlist/$(emailToKey(request.auth.token.get('email', ''))))
+        && get(/databases/$(database)/documents/adminAllowlist/$(emailToKey(request.auth.token.get('email', '')))).data.active == true;
+    }
+
+    function hasActiveAdminDoc() {
+      return isSignedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', true) == true;
+    }
+
+    function effectiveAdminRole() {
+      return isBootstrapOwnerEmail()
+        ? 'owner'
+        : (hasActiveAllowlist()
+          ? get(/databases/$(database)/documents/adminAllowlist/$(emailToKey(request.auth.token.get('email', '')))).data.role
+          : (hasActiveAdminDoc()
+            ? get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'owner')
+            : ''));
+    }
+
+    function isOwnerAdmin() {
+      return isBootstrapOwnerEmail() || effectiveAdminRole() == 'owner';
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin() || effectiveAdminRole() in ['wallet_admin', 'order_staff', 'price_manager'];
+    }
+
+    function canManageWallet() {
+      return isOwnerAdmin() || effectiveAdminRole() == 'wallet_admin';
+    }
+
+    function canManageOrders() {
+      return isOwnerAdmin() || effectiveAdminRole() == 'order_staff';
+    }
+
+    function canManageTickets() {
+      return isOwnerAdmin() || effectiveAdminRole() in ['wallet_admin', 'order_staff'];
+    }
+
+    function canManageCatalog() {
+      return isOwnerAdmin() || effectiveAdminRole() == 'price_manager';
+    }
+
+    function isAllowlistedSelfMatch(data) {
+      return hasActiveAllowlist()
+        && data.email.lower() == request.auth.token.get('email', '').lower()
+        && data.role == get(/databases/$(database)/documents/adminAllowlist/$(emailToKey(request.auth.token.get('email', '')))).data.role
+        && data.active == true;
     }
 
     // --- Entity Validation Blueprints ---
@@ -210,9 +270,43 @@ service cloud.firestore {
 
     function isValidAdminMember(data, uid) {
       return data.keys().hasAll(['uid', 'email', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'addedByEmail', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && (!('role' in data) || (data.role is string && data.role in ['owner', 'wallet_admin', 'order_staff', 'price_manager']))
+        && (!('active' in data) || data.active is bool)
+        && (!('addedByEmail' in data) || (data.addedByEmail is string && data.addedByEmail.size() <= 120))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidAdminAllowlist(data, emailKey) {
+      return data.keys().hasAll(['emailKey', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['emailKey', 'email', 'displayName', 'role', 'active', 'addedByEmail', 'addedByUid', 'createdAt', 'updatedAt'])
+        && data.emailKey is string && data.emailKey == emailKey && isValidId(data.emailKey)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role is string && data.role in ['owner', 'wallet_admin', 'order_staff', 'price_manager']
+        && data.active is bool
+        && (!('addedByEmail' in data) || (data.addedByEmail is string && data.addedByEmail.size() <= 120))
+        && (!('addedByUid' in data) || (data.addedByUid is string && data.addedByUid.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data, logId) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'summary', 'source', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'summary', 'source', 'createdAt'])
+        && data.id is string && data.id == logId && isValidId(data.id)
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120
+        && data.actorRole is string && data.actorRole in ['owner', 'wallet_admin', 'order_staff', 'price_manager']
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && data.targetType is string && data.targetType in ['topup', 'order', 'catalog', 'team', 'ticket', 'announcement', 'payment', 'banner', 'promo', 'flash', 'user', 'system']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 64
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.source is string && data.source in ['dashboard', 'telegram']
         && data.createdAt is timestamp;
     }
 
@@ -587,9 +681,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1 (Admin): Can approve/credit wallet balance, reverse top-ups, refund cancelled orders, adjust points, or grant spin tickets
+          // Tier 1 (Wallet Admin / Order Staff / Owner): Wallet balance adjustments for approvals, reversals, refunds, or owner loyalty grants
           (
-            isAdmin()
+            (canManageWallet() || canManageOrders())
             && incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'points', 'spinTickets', 'name', 'updatedAt'])
           )
           // Tier 2A (Owner): Rename display name only
@@ -629,7 +723,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isValidId(userId) && (isAdmin() || isVerifiedOwner(userId));
+      allow delete: if isValidId(userId) && (isOwnerAdmin() || isVerifiedOwner(userId));
 
       // Split Private PII Subcollection
       match /private/{docId} {
@@ -676,10 +770,52 @@ service cloud.firestore {
 
     // Admins RBAC Registry
     match /admins/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminMember(incoming(), uid);
-      allow delete: if isAdmin() && isValidId(uid);
+      allow get: if isValidId(uid) && (isOwner(uid) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+      allow create, update: if isValidId(uid)
+        && isValidAdminMember(incoming(), uid)
+        && (
+          isOwnerAdmin()
+          || (isOwner(uid) && isVerifiedUser() && isAllowlistedSelfMatch(incoming()))
+        );
+      allow delete: if isOwnerAdmin() && isValidId(uid);
+    }
+
+    // Individual Gmail Allowlist (Owner manages; staff can read only their own entry to self-activate)
+    match /adminAllowlist/{emailKey} {
+      allow get: if isValidId(emailKey) && (
+        isOwnerAdmin()
+        || (
+          isSignedIn()
+          && request.auth.token.get('email_verified', false) == true
+          && emailKey == emailToKey(request.auth.token.get('email', ''))
+        )
+      );
+      allow list: if isOwnerAdmin();
+      allow create: if isOwnerAdmin()
+        && isValidId(emailKey)
+        && isValidAdminAllowlist(incoming(), emailKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAdmin()
+        && isValidId(emailKey)
+        && isValidAdminAllowlist(incoming(), emailKey)
+        && incoming().emailKey == existing().emailKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwnerAdmin() && isValidId(emailKey);
+    }
+
+    // Immutable Admin Audit Log (Append-only by active admins; Owner reads all, Staff reads own)
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) && (isOwnerAdmin() || (isAdmin() && existing().actorUid == request.auth.uid));
+      allow list: if isOwnerAdmin() || (isAdmin() && existing().actorUid == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // Wallet Top-Up Requests
@@ -696,7 +832,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
 
-      allow update: if isAdmin()
+      allow update: if canManageWallet()
         && isValidId(txId)
         && isValidTopUp(incoming(), txId)
         && incoming().uid == existing().uid
@@ -723,7 +859,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(txId);
+      allow delete: if isOwnerAdmin() && isValidId(txId);
     }
 
     // Duplicate Top-Up Payment Reference Locks
@@ -749,7 +885,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isAdmin()
+            canManageWallet()
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txId', 'updatedAt'])
           )
           || (
@@ -762,7 +898,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(refKey);
+      allow delete: if isOwnerAdmin() && isValidId(refKey);
     }
 
     // Game Item Orders
@@ -823,7 +959,7 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isAdmin()
+      allow update: if canManageOrders()
         && isValidId(orderId)
         && isValidOrder(incoming(), orderId)
         && incoming().uid == existing().uid
@@ -832,7 +968,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(orderId);
+      allow delete: if isOwnerAdmin() && isValidId(orderId);
     }
 
     // User Notifications
@@ -860,20 +996,20 @@ service cloud.firestore {
       allow get: if isValidId(announcementId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if canManageCatalog()
         && isValidId(announcementId)
         && isValidAnnouncement(incoming(), announcementId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if canManageCatalog()
         && isValidId(announcementId)
         && isValidAnnouncement(incoming(), announcementId)
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'typeLabel', 'title', 'body', 'dateLabel', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(announcementId);
+      allow delete: if canManageCatalog() && isValidId(announcementId);
     }
 
     // Customer Support Tickets
@@ -889,7 +1025,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if canManageTickets()
         && isValidId(ticketId)
         && isValidTicket(incoming(), ticketId)
         && incoming().uid == existing().uid
@@ -985,13 +1121,13 @@ service cloud.firestore {
       allow get: if isValidId(gameId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if canManageCatalog()
         && isValidId(gameId)
         && isValidCatalogOverride(incoming(), gameId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if canManageCatalog()
         && isValidId(gameId)
         && isValidCatalogOverride(incoming(), gameId)
         && incoming().gameId == existing().gameId
@@ -999,7 +1135,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'bannerSubtitle', 'categoryLabel', 'category', 'imageUrl', 'mmkSlug', 'autoSyncMmk', 'packages', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(gameId);
+      allow delete: if canManageCatalog() && isValidId(gameId);
     }
 
     // Admin-Managed Payment Accounts & Availability (Public Read, Admin Write)
@@ -1007,13 +1143,13 @@ service cloud.firestore {
       allow get: if isValidId(methodId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if isOwnerAdmin()
         && isValidId(methodId)
         && isValidPaymentMethod(incoming(), methodId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if isOwnerAdmin()
         && isValidId(methodId)
         && isValidPaymentMethod(incoming(), methodId)
         && incoming().id == existing().id
@@ -1021,7 +1157,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'logoUrl', 'accountName', 'accountNumber', 'etaText', 'available', 'sortOrder', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(methodId);
+      allow delete: if isOwnerAdmin() && isValidId(methodId);
     }
 
     // Admin-Managed Hero Carousel Banners (Public Read, Admin Write)
@@ -1029,13 +1165,13 @@ service cloud.firestore {
       allow get: if isValidId(bannerId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if canManageCatalog()
         && isValidId(bannerId)
         && isValidHeroBanner(incoming(), bannerId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if canManageCatalog()
         && isValidId(bannerId)
         && isValidHeroBanner(incoming(), bannerId)
         && incoming().id == existing().id
@@ -1043,7 +1179,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['kicker', 'title', 'subtitle', 'ctaLabel', 'imageUrl', 'targetView', 'sortOrder', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(bannerId);
+      allow delete: if canManageCatalog() && isValidId(bannerId);
     }
 
     // Admin-Managed Customer Support Contacts (Public Read, Admin Write)
@@ -1051,13 +1187,13 @@ service cloud.firestore {
       allow get: if isValidId(channelId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if isOwnerAdmin()
         && isValidId(channelId)
         && isValidSupportChannel(incoming(), channelId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if isOwnerAdmin()
         && isValidId(channelId)
         && isValidSupportChannel(incoming(), channelId)
         && incoming().id == existing().id
@@ -1065,21 +1201,21 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'url', 'availability', 'iconType', 'actionText', 'visible', 'sortOrder', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(channelId);
+      allow delete: if isOwnerAdmin() && isValidId(channelId);
     }
 
-    // Admin-Managed Android APK Distribution & Web Domain Config (Public Read, Admin Write)
+    // Admin-Managed Android APK Distribution & Web Domain Config (Public Read, Owner Admin Write)
     match /appConfig/{configId} {
       allow get: if isValidId(configId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if isOwnerAdmin()
         && isValidId(configId)
         && isValidAppConfig(incoming(), configId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if isOwnerAdmin()
         && isValidId(configId)
         && isValidAppConfig(incoming(), configId)
         && incoming().id == existing().id
@@ -1087,21 +1223,21 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['apkUrl', 'versionName', 'releaseNote', 'fileName', 'fileSizeMb', 'iosDomain', 'updatedByUid', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(configId);
+      allow delete: if isOwnerAdmin() && isValidId(configId);
     }
 
-    // Admin-Managed Store Availability & Maintenance Mode (Public Read, Admin Write)
+    // Admin-Managed Store Availability & Maintenance Mode (Public Read, Owner Admin Write)
     match /shopSettings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if isOwnerAdmin()
         && isValidId(settingId)
         && isValidShopSettings(incoming(), settingId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if isOwnerAdmin()
         && isValidId(settingId)
         && isValidShopSettings(incoming(), settingId)
         && incoming().id == existing().id
@@ -1109,7 +1245,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'pausedGameIds', 'updatedByUid', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(settingId);
+      allow delete: if isOwnerAdmin() && isValidId(settingId);
     }
 
     // Promotional Discount Codes (Admin managed, verified get for active code, atomic increment on order)
@@ -1117,7 +1253,7 @@ service cloud.firestore {
       allow get: if isValidId(code) && (isAdmin() || (isVerifiedUser() && existing().active == true));
       allow list: if isAdmin();
 
-      allow create: if isAdmin()
+      allow create: if canManageCatalog()
         && isValidId(code)
         && isValidPromoCode(incoming(), code)
         && incoming().usedCount == 0
@@ -1131,7 +1267,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isAdmin()
+            canManageCatalog()
             && incoming().diff(existing()).affectedKeys().hasOnly(['discountType', 'discountValue', 'minOrderMmk', 'maxUses', 'usedCount', 'expiresAt', 'active', 'updatedAt'])
           )
           || (
@@ -1145,15 +1281,15 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(code);
+      allow delete: if canManageCatalog() && isValidId(code);
     }
 
-    // Flash Sales & Limited-Time Deals (Public Read, Admin Write, Atomic ClaimedCount on Order)
+    // Flash Sales & Limited-Time Deals (Public Read, Catalog Admin Write, Atomic ClaimedCount on Order)
     match /flash_sales/{saleId} {
       allow get: if isValidId(saleId);
       allow list: if true;
 
-      allow create: if isAdmin()
+      allow create: if canManageCatalog()
         && isValidId(saleId)
         && isValidFlashSale(incoming(), saleId)
         && incoming().claimedCount == 0
@@ -1167,7 +1303,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isAdmin()
+            canManageCatalog()
             && incoming().diff(existing()).affectedKeys().hasOnly(['gameId', 'packageId', 'packageLabel', 'originalPriceMmk', 'salePriceMmk', 'totalStock', 'claimedCount', 'startsAt', 'endsAt', 'active', 'updatedAt'])
           )
           || (
@@ -1183,7 +1319,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(saleId);
+      allow delete: if canManageCatalog() && isValidId(saleId);
     }
 
     // Loyalty Points Redemption History (Disabled; kept read-only for legacy records)
@@ -1279,16 +1415,16 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Admin-Only Google Sheets Daily Auto-Record Metadata (Strictly No Tokens/Secrets)
+    // Owner-Only Google Sheets Daily Auto-Record Metadata (Strictly No Tokens/Secrets)
     match /sheetSyncConfig/{configId} {
-      allow get, list: if isAdmin();
+      allow get, list: if isOwnerAdmin();
 
-      allow create, update: if isAdmin()
+      allow create, update: if isOwnerAdmin()
         && isValidId(configId)
         && isValidSheetSyncConfig(incoming(), configId)
         && incoming().updatedAt == request.time;
 
-      allow delete: if isAdmin() && isValidId(configId);
+      allow delete: if isOwnerAdmin() && isValidId(configId);
     }
 
     // Cross-Browser Durable Media Assets (Public Get for Instant Display, Admin Write)

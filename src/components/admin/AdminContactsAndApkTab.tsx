@@ -344,11 +344,11 @@ export const AdminContactsAndApkTab: React.FC<AdminContactsAndApkTabProps> = ({
     setContacts(reindexed);
 
     try {
-      await Promise.all([
-        saveSupportChannelInFirestore(reindexed[idx]),
-        saveSupportChannelInFirestore(reindexed[targetIdx]),
-      ]);
+      await Promise.all(
+        reindexed.map((channel) => saveSupportChannelInFirestore(channel))
+      );
       playNotificationSound();
+      onToast('success', 'Support Contact အစဉ်လိုက် ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ');
     } catch {
       onToast('error', 'အစဉ်လိုက် ပြောင်းလဲသိမ်းဆည်း၍မရပါ');
     }

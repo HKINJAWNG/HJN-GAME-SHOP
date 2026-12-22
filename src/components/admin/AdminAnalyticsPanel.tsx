@@ -62,11 +62,11 @@ export const AdminAnalyticsPanel: React.FC<AdminAnalyticsPanelProps> = ({
               <TrendingUp className="w-3.5 h-3.5 text-[#FACC15]" />
               <span>Conversion Rate (Buyers / Users)</span>
             </div>
-            <div className="font-mono text-xl font-extrabold text-[#F8FAFC] tabular-nums">
+            <div className="font-price text-xl font-extrabold text-[#F8FAFC] tabular-nums">
               {conversionRatePct.toFixed(1)}%
             </div>
           </div>
-          <div className="text-right text-[11px] font-mono text-[#CBD5E1] tabular-nums shrink-0">
+          <div className="text-right text-[11px] font-price font-semibold text-[#CBD5E1] tabular-nums shrink-0">
             {buyersCount} / {totalUsersCount} users
           </div>
         </div>
@@ -77,11 +77,11 @@ export const AdminAnalyticsPanel: React.FC<AdminAnalyticsPanelProps> = ({
               <Gift className="w-3.5 h-3.5 text-[#FACC15]" />
               <span>Voucher Redemptions</span>
             </div>
-            <div className="font-mono text-xl font-extrabold text-[#FACC15] tabular-nums">
+            <div className="font-price text-xl font-extrabold text-[#FACC15] tabular-nums">
               {voucherStats.usedCount} / {voucherStats.issuedCount}
             </div>
           </div>
-          <div className="text-right text-[11px] font-mono text-emerald-400 tabular-nums shrink-0">
+          <div className="text-right text-xs font-price font-extrabold text-emerald-400 tabular-nums shrink-0">
             -{voucherStats.totalDiscountMmk.toLocaleString()} Ks
           </div>
         </div>

@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Sparkles,
   ArrowUpDown,
-  Calculator,
   Tag,
   Crown,
 } from 'lucide-react';
@@ -138,10 +137,10 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
   const [playerId, setPlayerId] = useState('');
   const [zoneId, setZoneId] = useState('');
   const [verifiedPlayerName, setVerifiedPlayerName] = useState<string | null>(null);
-  const [lookupDetails, setLookupDetails] = useState<PlayerLookupResult | null>(null);
+  const [, setLookupDetails] = useState<PlayerLookupResult | null>(null);
   const [isCheckingId, setIsCheckingId] = useState(false);
   const [idCheckError, setIdCheckError] = useState('');
-  const [showQuickIdChecker, setShowQuickIdChecker] = useState(false);
+  const skipNextResetRef = useRef(false);
 
   // 6-Digit Transaction Purchase PIN Modal state
   const [showPinModal, setShowPinModal] = useState(false);
@@ -230,12 +229,14 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
     setLookupDetails(null);
 
     if (prefillContext?.playerId) {
+      skipNextResetRef.current = true;
       setPlayerId(prefillContext.playerId);
       setZoneId(prefillContext.zoneId ?? '');
       setVerifiedPlayerName(prefillContext.playerName ?? null);
     } else {
       const latestSaved = gameSavedIds[0];
       if (latestSaved) {
+        skipNextResetRef.current = true;
         setPlayerId(latestSaved.playerId);
         setZoneId(latestSaved.zoneId ?? '');
         setVerifiedPlayerName(latestSaved.playerName ?? null);
@@ -266,60 +267,59 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
     setSavedNotice('');
   }, [game, prefillContext]);
 
-  // Automatic debounced live Player ID & MLBB bonus eligibility lookup
+  // Reset confirmation and previously verified Player Name whenever ID or Server changes
   useEffect(() => {
-    const cleanId = playerId.trim();
-    const cleanZone = zoneId.trim();
+    if (skipNextResetRef.current) {
+      skipNextResetRef.current = false;
+      return;
+    }
+    lookupSeqRef.current += 1;
+    setConfirmedCorrect(false);
+    setVerifiedPlayerName(null);
+    setLookupDetails(null);
+    setIdCheckError('');
+    setIsCheckingId(false);
+  }, [playerId, zoneId, selectedServer]);
 
-    if (isSocial || cleanId.length < 5 || (game.requiresZoneId && cleanZone.length < 2)) {
-      setVerifiedPlayerName(null);
-      setLookupDetails(null);
+  const handleToggleConfirmCheckbox = async (checked: boolean) => {
+    if (!checked) {
+      lookupSeqRef.current += 1;
+      setConfirmedCorrect(false);
       setIsCheckingId(false);
+      setIdCheckError('');
       return;
     }
 
-    let cancelled = false;
-    const seq = ++lookupSeqRef.current;
-    setIsCheckingId(true);
-    setIdCheckError('');
-
-    const timer = window.setTimeout(() => {
-      void lookupPlayerProfileAsync(
-        game.id,
-        cleanId,
-        cleanZone,
-        game.requiresZoneId,
-        selectedServer,
-        gameSavedIds
-      ).then((res) => {
-        if (cancelled || seq !== lookupSeqRef.current) return;
-        setIsCheckingId(false);
-        setLookupDetails(res);
-        if (res.found) {
-          setVerifiedPlayerName(res.playerName ?? null);
-          setIdCheckError('');
-        } else {
-          setVerifiedPlayerName(null);
-          if (res.error) setIdCheckError(res.error);
-        }
-      });
-    }, 320);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [playerId, zoneId, selectedServer, game.id, game.requiresZoneId, gameSavedIds, isSocial]);
-
-  const handleManualCheckId = async () => {
-    setIdCheckError('');
     setErrorMsg('');
+    setIdCheckError('');
+    const cleanId = playerId.trim();
+    const cleanZone = zoneId.trim();
+
+    if (cleanId.length < minInputLength) {
+      playErrorSound();
+      setConfirmedCorrect(false);
+      setIdCheckError(`${game.idLabel} ကို အရင်ထည့်သွင်းပေးပါ။`);
+      return;
+    }
+
+    if (game.requiresZoneId && cleanZone.length < 2) {
+      playErrorSound();
+      setConfirmedCorrect(false);
+      setIdCheckError(`${game.zoneLabel ?? 'Server Id'} ကို အရင်ထည့်သွင်းပေးပါ။`);
+      return;
+    }
+
+    setConfirmedCorrect(true);
+    if (isSocial) {
+      return;
+    }
+
     const seq = ++lookupSeqRef.current;
     setIsCheckingId(true);
     const res = await lookupPlayerProfileAsync(
       game.id,
-      playerId,
-      zoneId,
+      cleanId,
+      cleanZone,
       game.requiresZoneId,
       selectedServer,
       gameSavedIds
@@ -329,6 +329,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
     setLookupDetails(res);
     if (!res.found) {
       playErrorSound();
+      setConfirmedCorrect(false);
       setVerifiedPlayerName(null);
       setIdCheckError(res.error ?? 'Player ID ရှာမတွေ့ပါ။');
       return;
@@ -704,63 +705,13 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
     }
   };
 
-  const renderMlbbEligibilityCard = () => {
-    if (game.id !== 'mlbb' || isCheckingId || !lookupDetails?.found) return null;
-    const hasDouble = Boolean(lookupDetails.doubleDiamonds && lookupDetails.doubleDiamonds.length > 0);
-    const hasWeekly = lookupDetails.weeklyPassAvailable !== undefined;
-    if (!hasDouble && !hasWeekly) return null;
-
-    return (
-      <div className="p-3 rounded-xl bg-black/45 border border-yellow-400/25 space-y-2.5 text-xs">
-        {hasWeekly && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#CBD5E1] font-medium">Weekly Diamond Pass</span>
-            <span
-              className={`font-semibold ${
-                lookupDetails.weeklyPassAvailable ? 'text-emerald-400' : 'text-amber-300'
-              }`}
-            >
-              {lookupDetails.weeklyPassLimitNote ||
-                (lookupDetails.weeklyPassAvailable ? '✓ ဖြည့်သွင်းနိုင်ပါသည်' : '✕ Limit ပြည့်နေပါသည်')}
-            </span>
-          </div>
-        )}
-
-        {hasDouble && (
-          <div className="space-y-1.5 pt-1 border-t border-white/[0.08]">
-            <div className="text-[11px] font-semibold text-[#FACC15]">
-              2x Double Diamond Status (First Recharge)
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {lookupDetails.doubleDiamonds!.map((offer) => (
-                <div
-                  key={offer.label}
-                  className={`px-2 py-1.5 rounded-lg border text-center ${
-                    offer.available
-                      ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-300'
-                      : 'bg-white/[0.03] border-white/[0.1] text-[#94A3B8]'
-                  }`}
-                >
-                  <div className="font-mono text-[11px] font-bold tabular-nums">{offer.label}</div>
-                  <div className="text-[9px] font-semibold mt-0.5">
-                    {offer.available ? '✓ Available (2x)' : 'Used / Standard'}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
-
   const visibleSections =
     activeSection === 'ALL' ? sections : sections.filter((s) => s === activeSection);
 
   const q = itemSearch.trim().toLowerCase();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-16 space-y-4">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
       {/* Top Game / Social Service Banner */}
       <div className="relative h-36 sm:h-44 rounded-[22px] overflow-hidden border border-white/[0.15] apple-glass-surface shadow-[0_18px_40px_rgba(0,0,0,0.65)]">
         {isSocial ? (
@@ -832,33 +783,15 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {!isSocial && (
-              <button
-                type="button"
-                onClick={() => setShowQuickIdChecker((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
-                  showQuickIdChecker || verifiedPlayerName
-                    ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] font-bold'
-                    : 'apple-glass-panel text-[#FACC15] border-white/[0.14] hover:border-[#FACC15]/60'
-                }`}
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">
-                  {verifiedPlayerName ? verifiedPlayerName : 'Check ID'}
-                </span>
-                <span className="sm:hidden">ID စစ်</span>
-              </button>
-            )}
-
             {!isSocial && onOpenIdChecker && (
               <button
                 type="button"
                 onClick={onOpenIdChecker}
-                aria-label="Game ID Checker & Calculators"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full apple-glass-panel border border-white/[0.14] text-xs font-semibold text-[#CBD5E1] hover:text-[#FACC15] hover:border-[#FACC15]/60 cursor-pointer whitespace-nowrap"
+                aria-label="ID စစ်မည်"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold apple-glass-panel text-[#FACC15] border border-white/[0.14] hover:border-[#FACC15]/60 transition-all cursor-pointer whitespace-nowrap"
               >
-                <Calculator className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Calculators</span>
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>ID စစ်မည်</span>
               </button>
             )}
 
@@ -881,82 +814,6 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Inline Player ID Lookup Bar */}
-        {showQuickIdChecker && (
-          <div className="p-3.5 rounded-2xl apple-glass-panel border border-yellow-400/25 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#E2E8F0]">
-              <span>Player ID ဖြင့် Name ရှာဖွေစစ်ဆေးရန်</span>
-              {verifiedPlayerName && (
-                <span className="text-emerald-400 font-bold">✓ {verifiedPlayerName}</span>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="flex-1 flex items-center gap-2">
-                <input
-                  type="text"
-                  value={playerId}
-                  onChange={(e) => setPlayerId(e.target.value)}
-                  placeholder={game.idPlaceholder}
-                  aria-label={game.idLabel}
-                  className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-black/45 border border-white/[0.14] focus:border-[#FACC15] text-xs font-mono text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none"
-                />
-                {game.requiresZoneId && (
-                  <input
-                    type="text"
-                    value={zoneId}
-                    onChange={(e) => setZoneId(e.target.value)}
-                    placeholder={game.zonePlaceholder ?? 'Server Id'}
-                    aria-label={game.zoneLabel ?? 'Server Id'}
-                    className="w-24 sm:w-28 px-3 py-2 rounded-xl bg-black/45 border border-white/[0.14] focus:border-[#FACC15] text-xs font-mono text-center text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none"
-                  />
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void handleManualCheckId()}
-                className="px-4 py-2 rounded-xl apple-glass-yellow text-xs font-bold text-[#06070A] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
-              >
-                စစ်ဆေးမည်
-              </button>
-            </div>
-
-            {isCheckingId && (
-              <div className="flex items-center gap-1.5 text-xs text-[#FACC15]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Player Name စစ်ဆေးနေပါသည်...</span>
-              </div>
-            )}
-
-            {!isCheckingId && lookupDetails?.found && (
-              <div className="space-y-2">
-                {verifiedPlayerName && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-400/30 text-xs">
-                    <div className="flex items-center gap-2 text-emerald-300 font-semibold">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>
-                        Player Name: <strong className="text-[#F8FAFC]">{verifiedPlayerName}</strong>
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-[#94A3B8]">
-                      {lookupDetails.regionLabel || selectedServer}
-                    </span>
-                  </div>
-                )}
-                {renderMlbbEligibilityCard()}
-              </div>
-            )}
-
-            {idCheckError && (
-              <div className="text-xs text-red-300 flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                <span>{idCheckError}</span>
-              </div>
-            )}
-          </div>
-        )}
 
         {showItemSearch && (
           <input
@@ -989,6 +846,21 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
             );
           })}
         </div>
+
+        {game.serverOptions && game.serverOptions.length > 1 && !isSocial && onOpenIdChecker && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl apple-glass-panel border border-white/[0.08] text-[11px] text-[#CBD5E1]">
+            <span className="leading-relaxed">
+              ကိုယ့် Game Account ဘယ် Server ဖြစ်တယ်ဆိုတာ မသိပါက ID Checker ဖြင့် စစ်ဆေးနိုင်ပါသည်။
+            </span>
+            <button
+              type="button"
+              onClick={onOpenIdChecker}
+              className="font-semibold text-[#FACC15] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+            >
+              ID စစ်မည် →
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Category Segmented Pills + Price Sort Bar */}
@@ -1259,7 +1131,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                   {completedOrder.promoCode && completedOrder.discountMmk ? (
                     <div className="flex items-center justify-between text-[11px] text-emerald-300">
                       <span>Promo ({completedOrder.promoCode})</span>
-                      <span className="font-mono font-bold tabular-nums">
+                      <span className="font-price font-extrabold tabular-nums">
                         -{completedOrder.discountMmk.toLocaleString()} ကျပ်
                       </span>
                     </div>
@@ -1322,7 +1194,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                   <div className="text-right shrink-0">
                     <div className="text-[10px] text-[#94A3B8]">Total</div>
                     {(totalDiscountMmk > 0 || (selectedFlashSale && standardUnitPrice > activeUnitPrice)) && (
-                      <div className="font-mono text-[11px] text-[#94A3B8] line-through tabular-nums">
+                      <div className="font-price text-[11px] font-semibold text-[#94A3B8] line-through tabular-nums">
                         {(selectedFlashSale && totalDiscountMmk === 0
                           ? standardUnitPrice * effectiveQty
                           : subtotalCost
@@ -1379,9 +1251,12 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                           key={saved.id}
                           type="button"
                           onClick={() => {
+                            skipNextResetRef.current = true;
                             setPlayerId(saved.playerId);
                             setZoneId(saved.zoneId ?? '');
                             setVerifiedPlayerName(saved.playerName ?? null);
+                            setConfirmedCorrect(false);
+                            setIdCheckError('');
                             setShowSavedPicker(false);
                           }}
                           className="w-full px-3 py-1.5 rounded-lg text-left text-xs text-[#F8FAFC] hover:bg-yellow-400/15 flex items-center justify-between gap-2 cursor-pointer"
@@ -1440,58 +1315,8 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                           />
                         </div>
                       )}
-
-                      <div className="flex items-end shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void handleManualCheckId()}
-                          className="px-3.5 py-2.5 rounded-xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
-                        >
-                          စစ်မည်
-                        </button>
-                      </div>
                     </div>
                   </div>
-
-                  {isCheckingId && (
-                    <div className="px-3 py-2 rounded-xl bg-black/45 border border-yellow-400/25 flex items-center gap-2 text-xs text-[#FACC15]">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>
-                        {isSocial
-                          ? 'အချက်အလက် စစ်ဆေးနေပါသည်...'
-                          : 'Player Name စစ်ဆေးနေပါသည်...'}
-                      </span>
-                    </div>
-                  )}
-
-                  {!isCheckingId && lookupDetails?.found && (
-                    <div className="space-y-2">
-                      {verifiedPlayerName && (
-                        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                            <span className="text-emerald-300 font-medium truncate">
-                              IGN:{' '}
-                              <strong className="text-[#F8FAFC] font-bold">
-                                {verifiedPlayerName}
-                              </strong>
-                            </span>
-                          </div>
-                          <span className="text-[10px] font-mono text-emerald-300 shrink-0">
-                            ✓ {lookupDetails.regionLabel || selectedServer}
-                          </span>
-                        </div>
-                      )}
-                      {renderMlbbEligibilityCard()}
-                    </div>
-                  )}
-
-                  {idCheckError && (
-                    <div className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center gap-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                      <span>{idCheckError}</span>
-                    </div>
-                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -1536,7 +1361,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                   <div className="px-3 py-2.5 rounded-2xl apple-glass-panel border border-white/[0.1] flex flex-col justify-center">
                     <div className="text-[10px] text-[#94A3B8]">Wallet လက်ကျန်</div>
                     <div
-                      className={`font-mono text-xs font-bold tabular-nums ${
+                      className={`font-price text-sm font-extrabold tabular-nums ${
                         insufficientBalance ? 'text-amber-300' : 'text-emerald-400'
                       }`}
                     >
@@ -1554,7 +1379,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                         <span>My Vouchers ({activeVouchers.length})</span>
                       </span>
                       {selectedVoucher && voucherDiscountMmk > 0 && (
-                        <span className="font-mono text-[11px] font-bold text-emerald-400 tabular-nums">
+                        <span className="font-price text-xs font-extrabold text-emerald-400 tabular-nums">
                           -{voucherDiscountMmk.toLocaleString()} Ks
                         </span>
                       )}
@@ -1613,7 +1438,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                       <span>Promo Code (ရှိပါက ထည့်သွင်းပါ)</span>
                     </span>
                     {appliedPromo && promoDiscountMmk > 0 && (
-                      <span className="font-mono text-[11px] font-bold text-emerald-400 tabular-nums">
+                      <span className="font-price text-xs font-extrabold text-emerald-400 tabular-nums">
                         -{promoDiscountMmk.toLocaleString()} Ks
                       </span>
                     )}
@@ -1666,16 +1491,57 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
                   )}
                 </div>
 
-                <label className="p-3 rounded-2xl apple-glass-panel border border-white/[0.1] flex items-center gap-2.5 text-xs text-[#E2E8F0] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={confirmedCorrect}
-                    onChange={(e) => setConfirmedCorrect(e.target.checked)}
-                    className="w-4 h-4 rounded border-yellow-400/50 bg-black/40 accent-[#FACC15]"
-                  />
-                  <span className="flex-1">အချက်အလက်များမှန်ကန်ပါတယ်</span>
-                  <ShieldCheck className="w-4 h-4 text-[#FACC15] shrink-0" />
-                </label>
+                <div className="rounded-2xl apple-glass-panel border border-white/[0.1] overflow-hidden">
+                  <label className="p-3 flex items-center gap-2.5 text-xs text-[#E2E8F0] cursor-pointer select-none min-h-[46px]">
+                    <input
+                      type="checkbox"
+                      checked={confirmedCorrect}
+                      onChange={(e) => void handleToggleConfirmCheckbox(e.target.checked)}
+                      className="w-4 h-4 rounded border-yellow-400/50 bg-black/40 accent-[#FACC15]"
+                    />
+                    <span className="flex-1 font-medium">အချက်အလက်များမှန်ကန်ပါတယ်</span>
+                    {isCheckingId ? (
+                      <Loader2 className="w-4 h-4 text-[#FACC15] animate-spin shrink-0" />
+                    ) : (
+                      <ShieldCheck
+                        className={`w-4 h-4 shrink-0 ${
+                          confirmedCorrect && !idCheckError ? 'text-emerald-400' : 'text-[#FACC15]'
+                        }`}
+                      />
+                    )}
+                  </label>
+
+                  {isCheckingId && (
+                    <div className="px-3.5 pb-2.5 -mt-1 flex items-center gap-1.5 text-[11px] text-[#FACC15]">
+                      <span>Player Name စစ်ဆေးနေပါသည်...</span>
+                    </div>
+                  )}
+
+                  {!isCheckingId && confirmedCorrect && !idCheckError && (
+                    <div className="px-3.5 pb-2.5 -mt-1 flex items-center gap-1.5 text-xs">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      {verifiedPlayerName ? (
+                        <span className="text-emerald-300 truncate">
+                          Player Name:{' '}
+                          <strong className="text-[#F8FAFC] font-bold">
+                            {verifiedPlayerName}
+                          </strong>
+                        </span>
+                      ) : (
+                        <span className="text-emerald-300 font-medium">
+                          အချက်အလက် မှန်ကန်ပါသည်
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {!isCheckingId && idCheckError && (
+                    <div className="px-3.5 pb-2.5 -mt-1 flex items-center gap-1.5 text-[11px] text-red-300">
+                      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <span>{idCheckError}</span>
+                    </div>
+                  )}
+                </div>
 
                 {errorMsg && (
                   <div

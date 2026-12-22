@@ -167,6 +167,29 @@ export const AdminPaymentsTab: React.FC<AdminPaymentsTabProps> = ({
     }
   };
 
+  const handleMovePayment = async (idx: number, delta: -1 | 1) => {
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= items.length) return;
+    const next = [...items];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    const reindexed = next.map((p, i) => ({ ...p, sortOrder: i }));
+    setItems(reindexed);
+    reindexed.forEach((p) => dirtyIdsRef.current.add(p.id));
+    setSavingId(moved.id);
+    try {
+      await Promise.all(reindexed.map((p) => savePaymentMethodInFirestore(p)));
+      reindexed.forEach((p) => dirtyIdsRef.current.delete(p.id));
+      playNotificationSound();
+      onToast('success', 'Payment Account အစဉ်လိုက် ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ');
+    } catch (err) {
+      playErrorSound();
+      onToast('error', err instanceof Error ? err.message : 'အစဉ်လိုက် ပြောင်းလဲသိမ်းဆည်း၍မရပါ');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const handleSeedDefaults = async () => {
     setSeeding(true);
     try {
@@ -240,6 +263,25 @@ export const AdminPaymentsTab: React.FC<AdminPaymentsTabProps> = ({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={idx === 0 || savingId !== null}
+                  onClick={() => void handleMovePayment(idx, -1)}
+                  aria-label="Move payment up"
+                  className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[#CBD5E1] disabled:opacity-35 cursor-pointer"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === items.length - 1 || savingId !== null}
+                  onClick={() => void handleMovePayment(idx, 1)}
+                  aria-label="Move payment down"
+                  className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[#CBD5E1] disabled:opacity-35 cursor-pointer"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+
                 <button
                   type="button"
                   onClick={() => handleFieldChange(idx, 'available', !item.available)}
@@ -452,15 +494,29 @@ export const AdminBannersTab: React.FC<AdminBannersTabProps> = ({
     ]);
   };
 
-  const handleMove = (idx: number, delta: -1 | 1) => {
+  const handleMove = async (idx: number, delta: -1 | 1) => {
     const targetIdx = idx + delta;
     if (targetIdx < 0 || targetIdx >= banners.length) return;
-    setBanners((prev) => {
-      const next = [...prev];
-      const [moved] = next.splice(idx, 1);
-      next.splice(targetIdx, 0, moved);
-      return next.map((b, i) => ({ ...b, sortOrder: i }));
-    });
+    const next = [...banners];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    const reindexed = next.map((b, i) => ({ ...b, sortOrder: i }));
+    setBanners(reindexed);
+    reindexed.forEach((b) => dirtyBannerIdsRef.current.add(b.id));
+    setSavingId(moved.id);
+    try {
+      await Promise.all(
+        reindexed.map((b, i) => saveHeroBannerInFirestore({ ...b, sortOrder: i }))
+      );
+      reindexed.forEach((b) => dirtyBannerIdsRef.current.delete(b.id));
+      playNotificationSound();
+      onToast('success', 'Hero Banner အစဉ်လိုက် ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ');
+    } catch (err) {
+      playErrorSound();
+      onToast('error', err instanceof Error ? err.message : 'Banner အစဉ်လိုက် သိမ်းဆည်း၍မရပါ');
+    } finally {
+      setSavingId(null);
+    }
   };
 
   const handleUploadImage = async (idx: number, file: File | undefined) => {
@@ -590,8 +646,8 @@ export const AdminBannersTab: React.FC<AdminBannersTabProps> = ({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={idx === 0}
-                  onClick={() => handleMove(idx, -1)}
+                  disabled={idx === 0 || savingId !== null}
+                  onClick={() => void handleMove(idx, -1)}
                   aria-label="Move up"
                   className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#CBD5E1] disabled:opacity-35 cursor-pointer"
                 >
@@ -599,8 +655,8 @@ export const AdminBannersTab: React.FC<AdminBannersTabProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={idx === banners.length - 1}
-                  onClick={() => handleMove(idx, 1)}
+                  disabled={idx === banners.length - 1 || savingId !== null}
+                  onClick={() => void handleMove(idx, 1)}
                   aria-label="Move down"
                   className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#CBD5E1] disabled:opacity-35 cursor-pointer"
                 >

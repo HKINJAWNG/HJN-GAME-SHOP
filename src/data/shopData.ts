@@ -11,9 +11,9 @@ export const INTRO_VIDEO_FALLBACK_PATH =
 export const HERO_BANNERS = [
   {
     id: 'self-service',
-    kicker: '24/7 SELF-SERVICE',
-    title: 'Event လာတိုင်း Skin နဲ့ Game Item တွေ ကိုယ်တိုင်ဝယ်ယူပါ',
-    subtitle: 'အချိန်အကြာကြီး စောင့်စရာမလိုဘဲ ၂၄ နာရီ ဝယ်ယူနိုင်ပါသည်။',
+    kicker: 'SELF TOP-UP · RESELLER PRICE',
+    title: 'Self Top-Up နှင့် Reseller ဈေးနှုန်းဖြင့် ၂၄ နာရီ ဝယ်ယူပါ',
+    subtitle: 'ကိုယ်တိုင်ဖြည့်သွင်းလိုသူများသာမက ပြန်လည်ရောင်းချမည့် Reseller များအတွက်ပါ အထူးသင့်တော်ပါသည်။',
     ctaLabel: 'Top Up',
   },
   {
@@ -163,7 +163,8 @@ export const SUPPORT_CHANNELS = [
 ] as const;
 
 export const HJN_SERVICES_SUMMARY = [
-  'Android APK Direct Install နှင့် Browser (www.hjngameshop.ai.studio) မှ ၂၄ နာရီ Self-Service ဝယ်ယူနိုင်ခြင်း',
+  'ကိုယ်တိုင်ဝယ်ယူသူ (Self Top-Up) နှင့် ပြန်လည်ရောင်းချမည့် Reseller များအတွက် Reseller ဈေးနှုန်းဖြင့် ၂၄ နာရီ ဝယ်ယူနိုင်ခြင်း',
+  'Android APK Direct Install နှင့် Browser (www.hjngameshop.ai.studio) မှ အချိန်မရွေး ဝင်ရောက်အသုံးပြုနိုင်ခြင်း',
   'Wallet ငွေဖြည့်သွင်းမှုများကို မနက် ၉ နာရီ မှ ည ၉ နာရီအတွင်း ၁၅ မိနစ်အတွင်း ဆောင်ရွက်ပေးခြင်း',
   'Game Item မရောက်သေးပါက ၂၄ နာရီ Customer Support Team မှ တိုက်ရိုက်ဖြေရှင်းပေးခြင်း',
 ] as const;

@@ -19,20 +19,10 @@ import {
   Loader2,
   Sparkles,
   Gamepad2,
-  Upload,
-  RotateCcw,
-  Save,
   Search,
-  Percent,
-  Undo2,
-  Image as ImageIcon,
   CreditCard,
   LayoutTemplate,
   TrendingUp,
-  GripVertical,
-  ArrowUp,
-  ArrowDown,
-  ChevronDown,
   Ban,
   Mail,
   Lock,
@@ -52,6 +42,8 @@ import {
   BarChart3,
   MessageSquareReply,
   FileSpreadsheet,
+  History,
+  UserCog,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -122,11 +114,10 @@ import {
   UserAccount,
   WalletTransaction,
 } from '../types/shop';
-import { GameArtwork } from './GameArtwork';
-import { ItemArt } from './ItemArt';
 import { ToastVariant } from './DynamicToast';
 import { playErrorSound, playNotificationSound, playTopUpSuccessSound } from '../utils/soundEffects';
 import { AdminBannersTab, AdminPaymentsTab } from './admin/AdminPaymentsAndBanners';
+import { AdminCatalogTab } from './admin/AdminCatalogTab';
 import { AdminCompareProfitTab } from './admin/AdminCompareProfitTab';
 import { AdminContactsAndApkTab } from './admin/AdminContactsAndApkTab';
 import { AdminPromoAndVipTab } from './admin/AdminPromoAndVipTab';
@@ -135,6 +126,24 @@ import { AdminAnalyticsPanel, type AdminVoucherStats } from './admin/AdminAnalyt
 import { AdminTopUpsTab } from './admin/AdminTopUpsTab';
 import { AdminOrdersTab } from './admin/AdminOrdersTab';
 import { AdminGoogleSheetsTab } from './admin/AdminGoogleSheetsTab';
+import { AdminTeamTab } from './admin/AdminTeamTab';
+import { AdminAuditLogTab } from './admin/AdminAuditLogTab';
+import {
+  ADMIN_ROLE_META,
+  canRoleAccessTab,
+  canRoleHandleTelegramKind,
+  type ActiveAdminProfile,
+  type AdminAllowlistEntry,
+  type AdminAuditLogEntry,
+  type AdminTabId,
+} from '../types/adminRbac';
+import {
+  resolveAndActivateAdminProfile,
+  subscribeActiveAdminsRoster,
+  subscribeAdminAllowlist,
+  subscribeAdminAuditLogs,
+  writeAdminAuditLog,
+} from '../services/adminRbacService';
 
 const ITEM_ART_OPTIONS: { value: ItemArtType; label: string }[] = [
   { value: 'diamond-small', label: 'Diamond Single' },
@@ -161,26 +170,12 @@ const ITEM_ART_OPTIONS: { value: ItemArtType; label: string }[] = [
 
 const PERCENT_PRESETS = [-10, -5, -3, 3, 5, 10] as const;
 
-type AdminTabId =
-  | 'topups'
-  | 'orders'
-  | 'catalog'
-  | 'flash'
-  | 'promo'
-  | 'payments'
-  | 'banners'
-  | 'contacts'
-  | 'sheets'
-  | 'compare'
-  | 'users'
-  | 'updates'
-  | 'tickets';
-
 type AdminGateStage = 'captured' | 'passcode' | 'google';
 
 interface AdminViewProps {
   firebaseUser: User | null;
   entryNonce?: number;
+  standaloneMode?: boolean;
   gamesCatalog?: GameProduct[];
   catalogOverrides?: Record<string, CatalogGameOverride>;
   paymentProviders?: PaymentProviderConfig[];
@@ -226,6 +221,7 @@ function isWithin24Hours(iso?: string): boolean {
 export const AdminView: React.FC<AdminViewProps> = ({
   firebaseUser,
   entryNonce = 0,
+  standaloneMode = false,
   gamesCatalog = GAME_PRODUCTS,
   catalogOverrides = {},
   paymentProviders,
@@ -237,6 +233,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
 }) => {
   const [checkingAdmin, setCheckingAdmin] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminProfile, setAdminProfile] = useState<ActiveAdminProfile | null>(null);
+  const [allowlist, setAllowlist] = useState<AdminAllowlistEntry[]>([]);
+  const [activeAdmins, setActiveAdmins] = useState<ActiveAdminProfile[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([]);
   const [passcodeUnlocked, setPasscodeUnlocked] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
   const [showPasscodeChars, setShowPasscodeChars] = useState(false);
@@ -350,14 +350,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [editPackages, setEditPackages] = useState<ItemPackage[]>([]);
   const [catalogSectionFilter, setCatalogSectionFilter] = useState<string>('ALL');
   const [productSearch, setProductSearch] = useState('');
-  const [expandedServerIdx, setExpandedServerIdx] = useState<number | null>(null);
-  const [draggedPkgIdx, setDraggedPkgIdx] = useState<number | null>(null);
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [syncingMmkCatalog, setSyncingMmkCatalog] = useState(false);
   const [syncingSoCatalog, setSyncingSoCatalog] = useState(false);
   const [bulkApplyingAll, setBulkApplyingAll] = useState(false);
   const [uploadingIconKey, setUploadingIconKey] = useState<string | null>(null);
   const [hasUnsavedCatalog, setHasUnsavedCatalog] = useState(false);
+  const lastLoadedGameIdRef = useRef<string | null>(null);
+  const hasUnsavedCatalogRef = useRef(false);
 
   // Percentage Price Adjuster state
   const [percentValue, setPercentValue] = useState<string>('5');
@@ -387,7 +387,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
   }, [editPackages]);
 
   useEffect(() => {
+    hasUnsavedCatalogRef.current = hasUnsavedCatalog;
+  }, [hasUnsavedCatalog]);
+
+  useEffect(() => {
     if (!activeCatalogGame) return;
+    const isSameGame = lastLoadedGameIdRef.current === activeCatalogGame.id;
+    // Never overwrite in-progress unsaved edits on live Firestore snapshot updates
+    if (isSameGame && hasUnsavedCatalogRef.current) return;
+
+    lastLoadedGameIdRef.current = activeCatalogGame.id;
     setEditGameId(activeCatalogGame.id);
     setEditTitle(activeCatalogGame.title);
     setEditBannerSubtitle(activeCatalogGame.bannerSubtitle);
@@ -399,19 +408,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
         serverPrices: p.serverPrices ? { ...p.serverPrices } : undefined,
       }))
     );
-    setUndoPackagesBackup(null);
-    setHasUnsavedCatalog(false);
-    setProductSearch('');
-    setCatalogSectionFilter('ALL');
-    setExpandedServerIdx(null);
+    if (!isSameGame) {
+      setUndoPackagesBackup(null);
+      setHasUnsavedCatalog(false);
+      hasUnsavedCatalogRef.current = false;
+      setProductSearch('');
+      setCatalogSectionFilter('ALL');
+    }
   }, [activeCatalogGame]);
+
+  const activeRole = adminProfile?.role ?? 'order_staff';
 
   const loadDashboard = useCallback(async () => {
     setLoadingDash(true);
     try {
       const [data, vStats] = await Promise.all([
-        fetchAdminDashboardFromFirestore(),
-        fetchAdminVoucherStats(),
+        fetchAdminDashboardFromFirestore(activeRole),
+        activeRole === 'owner'
+          ? fetchAdminVoucherStats()
+          : Promise.resolve({ issuedCount: 0, usedCount: 0, totalDiscountMmk: 0 }),
       ]);
       setDashboard(data);
       setVoucherStats(vStats);
@@ -420,13 +435,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } finally {
       setLoadingDash(false);
     }
-  }, [onToast]);
+  }, [activeRole, onToast]);
 
-  // Real-time Firestore listener so incoming customer orders & wallet top-ups stream instantly
+  // Keep activeTab always valid for the signed-in role
   useEffect(() => {
-    if (!isAdmin || !passcodeUnlocked) return;
+    if (!adminProfile) return;
+    if (!canRoleAccessTab(adminProfile.role, activeTab)) {
+      setActiveTab(ADMIN_ROLE_META[adminProfile.role].defaultTab);
+    }
+  }, [adminProfile, activeTab]);
+
+  // Real-time Firestore listener scoped by RBAC role so incoming customer orders & wallet top-ups stream instantly
+  useEffect(() => {
+    if (!isAdmin || !passcodeUnlocked || !adminProfile) return;
     setLoadingDash(true);
-    void fetchAdminVoucherStats().then(setVoucherStats);
+    if (adminProfile.role === 'owner') {
+      void fetchAdminVoucherStats().then(setVoucherStats);
+    } else {
+      setVoucherStats({ issuedCount: 0, usedCount: 0, totalDiscountMmk: 0 });
+    }
     const unsub = subscribeAdminDashboard(
       (data) => {
         setDashboard(data);
@@ -434,17 +461,42 @@ export const AdminView: React.FC<AdminViewProps> = ({
       },
       () => {
         setLoadingDash(false);
-      }
+      },
+      adminProfile.role
     );
     return () => unsub();
-  }, [isAdmin, passcodeUnlocked]);
+  }, [isAdmin, passcodeUnlocked, adminProfile]);
+
+  // Live Audit Log & Owner-only Team Allowlist listeners
+  useEffect(() => {
+    if (!isAdmin || !passcodeUnlocked || !adminProfile) {
+      setAuditLogs([]);
+      setAllowlist([]);
+      setActiveAdmins([]);
+      return;
+    }
+    const unsubAudit = subscribeAdminAuditLogs(adminProfile, setAuditLogs);
+    let unsubAllow = () => {};
+    let unsubRoster = () => {};
+    if (adminProfile.role === 'owner') {
+      unsubAllow = subscribeAdminAllowlist(setAllowlist);
+      unsubRoster = subscribeActiveAdminsRoster(setActiveAdmins);
+    }
+    return () => {
+      unsubAudit();
+      unsubAllow();
+      unsubRoster();
+    };
+  }, [isAdmin, passcodeUnlocked, adminProfile]);
 
   const dashboardRef = useRef<FirestoreAdminDashboard | null>(null);
   dashboardRef.current = dashboard;
 
-  // Automatically execute Telegram Bot inline button actions (Processing / Success / Reject / Cancel)
+  // Automatically execute Telegram Bot inline button actions strictly scoped to the signed-in Admin's role
   useEffect(() => {
-    if (!isAdmin || !passcodeUnlocked) return;
+    if (!isAdmin || !passcodeUnlocked || !adminProfile) return;
+    if (ADMIN_ROLE_META[adminProfile.role].allowedTelegramKinds.length === 0) return;
+
     let busy = false;
     let active = true;
 
@@ -457,6 +509,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         const actions = await fetchPendingTelegramActions();
         for (const act of actions) {
           if (!active) break;
+          if (!canRoleHandleTelegramKind(adminProfile.role, act.kind)) continue;
           try {
             if (act.kind === 'topup') {
               const tx = snap.transactions.find((t) => t.id === act.refId);
@@ -472,6 +525,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 await rejectTopUpInFirestore(tx, 'Telegram Bot မှ ငြင်းပယ်လိုက်သည်');
               }
               await ackPendingTelegramAction(act.actionId, true);
+              void writeAdminAuditLog({
+                actor: adminProfile,
+                action: `telegram_topup_${act.targetStatus.toLowerCase()}`,
+                targetType: 'topup',
+                targetId: tx.id,
+                summary: `Telegram Bot မှ Top-Up ${tx.id} (${tx.amountMmk.toLocaleString()} Ks) → ${act.targetStatus}`,
+                source: 'telegram',
+              });
               playTopUpSuccessSound();
               onToast(
                 'success',
@@ -480,6 +541,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
               );
             } else if (act.kind === 'support') {
               await ackPendingTelegramAction(act.actionId, true);
+              void writeAdminAuditLog({
+                actor: adminProfile,
+                action: `telegram_support_${act.targetStatus.toLowerCase()}`,
+                targetType: 'ticket',
+                targetId: act.refId,
+                summary: `Telegram Bot မှ Support Ticket ${act.refId} → ${act.targetStatus}`,
+                source: 'telegram',
+              });
               playNotificationSound();
               onToast(
                 'success',
@@ -501,6 +570,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 );
               }
               await ackPendingTelegramAction(act.actionId, true);
+              void writeAdminAuditLog({
+                actor: adminProfile,
+                action: `telegram_order_${act.targetStatus.toLowerCase()}`,
+                targetType: 'order',
+                targetId: ord.id,
+                summary: `Telegram Bot မှ Order ${ord.id} (${ord.gameTitle}) → ${act.targetStatus}`,
+                source: 'telegram',
+              });
               playTopUpSuccessSound();
               onToast(
                 'success',
@@ -530,7 +607,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       active = false;
       window.clearInterval(timer);
     };
-  }, [isAdmin, passcodeUnlocked, onToast]);
+  }, [isAdmin, passcodeUnlocked, adminProfile, onToast]);
 
   const loadFreshCapturedChallenge = useCallback(async () => {
     setLoadingChallenge(true);
@@ -565,13 +642,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setCheckingAdmin(true);
       setAuthError('');
       try {
-        const [isAdminIdentity, sessionStatus] = await Promise.all([
+        const [profile, isFallbackAdmin, sessionStatus] = await Promise.all([
+          resolveAndActivateAdminProfile(firebaseUser),
           checkIsAdminUser(firebaseUser),
           firebaseUser ? fetchAdminSessionStatus() : Promise.resolve({ authenticated: false }),
         ]);
         if (!active) return;
-        const unlockedSession = isAdminIdentity && sessionStatus.authenticated;
+        const resolvedAdmin = Boolean(profile) || isFallbackAdmin;
+        const unlockedSession = resolvedAdmin && sessionStatus.authenticated;
+        setAdminProfile(profile);
         setIsAdmin(unlockedSession);
+        if (profile && !canRoleAccessTab(profile.role, 'topups')) {
+          setActiveTab(ADMIN_ROLE_META[profile.role].defaultTab);
+        }
         setCheckingAdmin(false);
         if (unlockedSession) {
           // Always require Passcode entry before loading dashboard
@@ -582,6 +665,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         }
       } catch {
         if (!active) return;
+        setAdminProfile(null);
         setIsAdmin(false);
         setPasscodeUnlocked(false);
         setCheckingAdmin(false);
@@ -684,6 +768,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
         passcodeGateToken,
         idToken,
       });
+      const profile = await resolveAndActivateAdminProfile(user);
+      if (profile) {
+        setAdminProfile(profile);
+        setActiveTab(ADMIN_ROLE_META[profile.role].defaultTab);
+      }
       setIsAdmin(true);
       setPasscodeUnlocked(true);
       setPasscodeInput('');
@@ -691,7 +780,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setPasscodeGateToken('');
       setCapturedToken('');
       playTopUpSuccessSound();
-      onToast('success', 'Admin Panel ဝင်ရောက်မှု အောင်မြင်ပါတယ်');
+      onToast(
+        'success',
+        'Admin Panel ဝင်ရောက်မှု အောင်မြင်ပါတယ်',
+        profile ? `Role: ${ADMIN_ROLE_META[profile.role].label}` : undefined
+      );
       await loadDashboard();
     } catch (err) {
       playErrorSound();
@@ -728,6 +821,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
         passcodeGateToken,
         idToken,
       });
+      const profile = await resolveAndActivateAdminProfile(cred.user);
+      if (profile) {
+        setAdminProfile(profile);
+        setActiveTab(ADMIN_ROLE_META[profile.role].defaultTab);
+      }
       setIsAdmin(true);
       setPasscodeUnlocked(true);
       setPasscodeInput('');
@@ -735,7 +833,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setPasscodeGateToken('');
       setCapturedToken('');
       playTopUpSuccessSound();
-      onToast('success', 'Admin Panel ဝင်ရောက်မှု အောင်မြင်ပါတယ်');
+      onToast(
+        'success',
+        'Admin Panel ဝင်ရောက်မှု အောင်မြင်ပါတယ်',
+        profile ? `Role: ${ADMIN_ROLE_META[profile.role].label}` : undefined
+      );
       await loadDashboard();
     } catch (err) {
       playErrorSound();
@@ -920,6 +1022,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setActionTxId(tx.id);
     try {
       const credited = await approveTopUpInFirestore(tx, parsedCustom);
+      if (adminProfile) {
+        void writeAdminAuditLog({
+          actor: adminProfile,
+          action: 'approve_topup',
+          targetType: 'topup',
+          targetId: tx.id,
+          summary: `Top-Up ${tx.id} အတည်ပြု (${credited.toLocaleString()} Ks · ${tx.userName || tx.accountId || ''})`,
+          source: 'dashboard',
+        });
+      }
       playTopUpSuccessSound();
       onToast(
         'wallet',
@@ -941,6 +1053,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setActionTxId(rejectingTx.id);
     try {
       await rejectTopUpInFirestore(rejectingTx, rejectReason);
+      if (adminProfile) {
+        void writeAdminAuditLog({
+          actor: adminProfile,
+          action: 'reject_topup',
+          targetType: 'topup',
+          targetId: rejectingTx.id,
+          summary: `Top-Up ${rejectingTx.id} ငြင်းပယ် (${rejectReason.slice(0, 80)})`,
+          source: 'dashboard',
+        });
+      }
       playNotificationSound();
       onToast('info', `Transaction ${rejectingTx.id} ကို ငြင်းပယ်ပြီးပါပြီ`);
       setRejectingTx(null);
@@ -959,6 +1081,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setActionTxId(cancellingTx.id);
     try {
       await cancelApprovedTopUpInFirestore(cancellingTx, cancelTxReason);
+      if (adminProfile) {
+        void writeAdminAuditLog({
+          actor: adminProfile,
+          action: 'cancel_topup_24h',
+          targetType: 'topup',
+          targetId: cancellingTx.id,
+          summary: `Top-Up ${cancellingTx.id} 24h Cancel (${cancellingTx.amountMmk.toLocaleString()} Ks ပြန်နုတ်)`,
+          source: 'dashboard',
+        });
+      }
       playNotificationSound();
       onToast(
         'info',
@@ -983,6 +1115,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setActionOrderId(order.id);
     try {
       await updateOrderStatusInFirestore(order.id, nextStatus);
+      if (adminProfile) {
+        void writeAdminAuditLog({
+          actor: adminProfile,
+          action: `order_${nextStatus.toLowerCase()}`,
+          targetType: 'order',
+          targetId: order.id,
+          summary: `Order ${order.id} (${order.gameTitle}) → ${nextStatus}`,
+          source: 'dashboard',
+        });
+      }
       playNotificationSound();
       onToast('info', `Order ${order.id} Status → ${nextStatus}`);
       await loadDashboard();
@@ -1000,6 +1142,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setActionOrderId(cancellingOrder.id);
     try {
       await cancelOrderAndRefundInFirestore(cancellingOrder, cancelOrderReason);
+      if (adminProfile) {
+        void writeAdminAuditLog({
+          actor: adminProfile,
+          action: 'cancel_order_refund',
+          targetType: 'order',
+          targetId: cancellingOrder.id,
+          summary: `Order ${cancellingOrder.id} Cancel & Refund (${cancellingOrder.priceMmk.toLocaleString()} Ks)`,
+          source: 'dashboard',
+        });
+      }
       playNotificationSound();
       onToast(
         'success',
@@ -1507,31 +1659,49 @@ export const AdminView: React.FC<AdminViewProps> = ({
         gameId: editGameId,
         slug: resolveMmkSlug(editGameId, activeCatalogGame.mmkSlug),
         force: true,
+        priceOnly: true,
       });
-      const syncedPkgs: ItemPackage[] = res.override.packages.map((p) => ({
-        ...p,
-        artType: (p.artType as ItemArtType) || 'diamond-small',
-      }));
-      const nextImage = editImageUrl.trim() || res.override.imageUrl || activeCatalogGame.imageUrl || '';
-      setEditPackages(syncedPkgs);
-      if (nextImage) setEditImageUrl(nextImage);
+      const priceById = new Map(res.override.packages.map((p) => [p.id, p]));
+      const priceByLabel = new Map(
+        res.override.packages.map((p) => [p.label.trim().toLowerCase(), p])
+      );
+      // Price-only merge: keep Admin's exact custom icons, labels, sections, and order untouched
+      const mergedPkgs: ItemPackage[] = (
+        editPackages.length > 0
+          ? editPackages
+          : res.override.packages.map((p) => ({
+              ...p,
+              artType: (p.artType as ItemArtType) || 'diamond-small',
+            }))
+      ).map((pkg) => {
+        const matched =
+          priceById.get(pkg.id) ?? priceByLabel.get(pkg.label.trim().toLowerCase());
+        if (!matched) return pkg;
+        return {
+          ...pkg,
+          costMmk: matched.costMmk ?? pkg.costMmk,
+          priceMmk: matched.priceMmk,
+        };
+      });
+      const preservedImage = editImageUrl.trim() || activeCatalogGame.imageUrl || '';
+      setEditPackages(mergedPkgs);
       await saveCatalogOverrideInFirestore({
         gameId: editGameId,
         title: editTitle.trim() || activeCatalogGame.title,
         bannerSubtitle: editBannerSubtitle.trim() || activeCatalogGame.bannerSubtitle,
         categoryLabel: editCategoryLabel.trim() || activeCatalogGame.categoryLabel,
         category: activeCatalogGame.category,
-        imageUrl: nextImage || undefined,
+        imageUrl: preservedImage || undefined,
         mmkSlug: res.slug,
         autoSyncMmk: true,
-        packages: syncedPkgs,
+        packages: mergedPkgs,
       });
       setHasUnsavedCatalog(false);
       playTopUpSuccessSound();
       onToast(
         'success',
-        `${activeCatalogGame.title} · MMK Tiered Auto-Sync ပြီးပါပြီ`,
-        `Matched ${res.matchedCount}/${syncedPkgs.length} items · Price changes: ${res.changes.length}`
+        `${activeCatalogGame.title} · Price Only Sync ပြီးပါပြီ`,
+        `Logo/Image/Layout မပြောင်းပါ · Matched ${res.matchedCount}/${mergedPkgs.length} · Changes: ${res.changes.length}`
       );
     } catch (err) {
       playErrorSound();
@@ -1550,31 +1720,49 @@ export const AdminView: React.FC<AdminViewProps> = ({
         source: 'sogameshop',
         slug: resolveMmkSlug(editGameId, activeCatalogGame.mmkSlug),
         force: true,
+        priceOnly: true,
       });
-      const syncedPkgs: ItemPackage[] = res.override.packages.map((p) => ({
-        ...p,
-        artType: (p.artType as ItemArtType) || 'diamond-small',
-      }));
-      const nextImage = editImageUrl.trim() || res.override.imageUrl || activeCatalogGame.imageUrl || '';
-      setEditPackages(syncedPkgs);
-      if (nextImage) setEditImageUrl(nextImage);
+      const priceById = new Map(res.override.packages.map((p) => [p.id, p]));
+      const priceByLabel = new Map(
+        res.override.packages.map((p) => [p.label.trim().toLowerCase(), p])
+      );
+      // Price-only merge: keep Admin's exact custom icons, labels, sections, and order untouched
+      const mergedPkgs: ItemPackage[] = (
+        editPackages.length > 0
+          ? editPackages
+          : res.override.packages.map((p) => ({
+              ...p,
+              artType: (p.artType as ItemArtType) || 'diamond-small',
+            }))
+      ).map((pkg) => {
+        const matched =
+          priceById.get(pkg.id) ?? priceByLabel.get(pkg.label.trim().toLowerCase());
+        if (!matched) return pkg;
+        return {
+          ...pkg,
+          costMmk: matched.costMmk ?? pkg.costMmk,
+          priceMmk: matched.priceMmk,
+        };
+      });
+      const preservedImage = editImageUrl.trim() || activeCatalogGame.imageUrl || '';
+      setEditPackages(mergedPkgs);
       await saveCatalogOverrideInFirestore({
         gameId: editGameId,
         title: editTitle.trim() || activeCatalogGame.title,
         bannerSubtitle: editBannerSubtitle.trim() || activeCatalogGame.bannerSubtitle,
         categoryLabel: editCategoryLabel.trim() || activeCatalogGame.categoryLabel,
         category: activeCatalogGame.category,
-        imageUrl: nextImage || undefined,
+        imageUrl: preservedImage || undefined,
         mmkSlug: res.slug,
         autoSyncMmk: true,
-        packages: syncedPkgs,
+        packages: mergedPkgs,
       });
       setHasUnsavedCatalog(false);
       playTopUpSuccessSound();
       onToast(
         'success',
-        `${activeCatalogGame.title} · So Game Shop Sync ပြီးပါပြီ`,
-        `Matched ${res.matchedCount}/${syncedPkgs.length} items · Price changes: ${res.changes.length}`
+        `${activeCatalogGame.title} · Price Only Sync ပြီးပါပြီ`,
+        `Logo/Image/Layout မပြောင်းပါ · Matched ${res.matchedCount}/${mergedPkgs.length} · Changes: ${res.changes.length}`
       );
     } catch (err) {
       playErrorSound();
@@ -1644,6 +1832,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setSavingCatalog(true);
     try {
       await deleteCatalogOverrideInFirestore(editGameId);
+      lastLoadedGameIdRef.current = null;
+      hasUnsavedCatalogRef.current = false;
       setHasUnsavedCatalog(false);
       setUndoPackagesBackup(null);
       playNotificationSound();
@@ -1655,26 +1845,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setSavingCatalog(false);
     }
   };
-
-  const isReorderEnabled = catalogSectionFilter === 'ALL' && productSearch.trim() === '';
-
-  const filteredProductRows = useMemo(() => {
-    const q = productSearch.trim().toLowerCase();
-    return editPackages
-      .map((pkg, idx) => ({ pkg, idx }))
-      .filter(({ pkg }) => {
-        if (catalogSectionFilter !== 'ALL' && pkg.section !== catalogSectionFilter) {
-          return false;
-        }
-        if (!q) return true;
-        return (
-          pkg.label.toLowerCase().includes(q) ||
-          pkg.section.toLowerCase().includes(q) ||
-          pkg.subLabel.toLowerCase().includes(q) ||
-          pkg.id.toLowerCase().includes(q)
-        );
-      });
-  }, [editPackages, productSearch, catalogSectionFilter]);
 
   const filteredOrders = useMemo(() => {
     const orders = dashboard?.orders ?? [];
@@ -1689,17 +1859,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
         (o.userName || '').toLowerCase().includes(q)
     );
   }, [dashboard?.orders, orderSearch]);
-
-  const filteredCatalogGames = useMemo(() => {
-    const q = catalogGameSearch.trim().toLowerCase();
-    if (!q) return gamesCatalog;
-    return gamesCatalog.filter(
-      (g) =>
-        g.title.toLowerCase().includes(q) ||
-        g.id.toLowerCase().includes(q) ||
-        g.currencyName.toLowerCase().includes(q)
-    );
-  }, [gamesCatalog, catalogGameSearch]);
 
   const filteredUsers = useMemo(() => {
     const users = dashboard?.users ?? [];
@@ -2453,23 +2612,34 @@ export const AdminView: React.FC<AdminViewProps> = ({
   })();
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-16 space-y-4">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
       {/* Apple SaaS Admin Header */}
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="နောက်သို့"
-            className="w-9 h-9 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4 text-[#06070A]" />
-          </button>
+          {!standaloneMode && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="နောက်သို့"
+              className="w-9 h-9 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#06070A]" />
+            </button>
+          )}
           <div className="min-w-0">
-            <h1 className="font-display text-base sm:text-lg font-extrabold truncate">
-              HJN Admin Control Center
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-base sm:text-lg font-extrabold truncate">
+                HJN Admin Control Center
+              </h1>
+              {adminProfile && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#06070A]/90 text-[#FACC15] text-[10px] font-bold tracking-wide whitespace-nowrap">
+                  <ShieldCheck className="w-3 h-3" />
+                  {ADMIN_ROLE_META[adminProfile.role].labelMm}
+                </span>
+              )}
+            </div>
             <p className="text-[11px] font-medium text-[#06070A]/80 truncate">
+              {adminProfile?.displayName ? `${adminProfile.displayName} · ` : ''}
               {firebaseUser?.email}
             </p>
           </div>
@@ -2500,40 +2670,40 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-2xl apple-glass-surface border border-yellow-400/30 space-y-1">
           <div className="text-[11px] font-medium text-[#94A3B8]">Today&apos;s Orders &amp; Revenue</div>
-          <div className="font-mono text-xl sm:text-2xl font-extrabold text-[#FACC15] tabular-nums truncate">
+          <div className="font-price text-xl sm:text-2xl font-extrabold text-[#FACC15] tabular-nums truncate">
             {liveKpis.todayRevenueMmk.toLocaleString()} Ks
           </div>
-          <div className="text-[11px] font-mono text-[#CBD5E1] tabular-nums">
+          <div className="text-[11px] font-price font-semibold text-[#CBD5E1] tabular-nums">
             {liveKpis.todayOrdersCount} orders today
           </div>
         </div>
 
         <div className="p-4 rounded-2xl apple-glass-surface border border-emerald-400/30 space-y-1">
           <div className="text-[11px] font-medium text-emerald-300">Estimated Net Profit</div>
-          <div className="font-mono text-xl sm:text-2xl font-extrabold text-emerald-400 tabular-nums truncate">
+          <div className="font-price text-xl sm:text-2xl font-extrabold text-emerald-400 tabular-nums truncate">
             {liveKpis.estimatedNetProfitMmk.toLocaleString()} Ks
           </div>
-          <div className="text-[11px] font-mono text-[#CBD5E1] tabular-nums">
+          <div className="text-[11px] font-price font-semibold text-[#CBD5E1] tabular-nums">
             Total active orders: {dashboard?.stats.totalOrdersCount ?? 0}
           </div>
         </div>
 
         <div className="p-4 rounded-2xl apple-glass-surface border border-white/[0.12] space-y-1">
           <div className="text-[11px] font-medium text-[#94A3B8]">Pending Wallet Top-Ups</div>
-          <div className="font-mono text-xl sm:text-2xl font-extrabold text-[#FACC15] tabular-nums">
+          <div className="font-price text-xl sm:text-2xl font-extrabold text-[#FACC15] tabular-nums">
             {liveKpis.pendingTopUpsCount}
           </div>
-          <div className="text-[11px] font-mono text-[#CBD5E1] tabular-nums truncate">
+          <div className="text-[11px] font-price font-semibold text-[#CBD5E1] tabular-nums truncate">
             {liveKpis.pendingTopUpsMmk.toLocaleString()} Ks waiting
           </div>
         </div>
 
         <div className="p-4 rounded-2xl apple-glass-surface border border-white/[0.12] space-y-1">
           <div className="text-[11px] font-medium text-[#94A3B8]">Processing Orders</div>
-          <div className="font-mono text-xl sm:text-2xl font-extrabold text-sky-300 tabular-nums">
+          <div className="font-price text-xl sm:text-2xl font-extrabold text-sky-300 tabular-nums">
             {liveKpis.processingOrdersCount}
           </div>
-          <div className="text-[11px] font-mono text-[#CBD5E1] tabular-nums truncate">
+          <div className="text-[11px] font-price font-semibold text-[#CBD5E1] tabular-nums truncate">
             Approved Top-Up: {(dashboard?.stats.totalApprovedTopUpMmk ?? 0).toLocaleString()} Ks
           </div>
         </div>
@@ -2563,84 +2733,121 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
             Admin Tools &amp; Management
           </span>
-          <span className="text-[11px] font-mono text-[#FACC15]">12 Modules</span>
+          <span className="text-[11px] font-mono text-[#FACC15]">
+            {
+              (
+                [
+                  'topups',
+                  'orders',
+                  'catalog',
+                  'flash',
+                  'promo',
+                  'payments',
+                  'banners',
+                  'contacts',
+                  'sheets',
+                  'compare',
+                  'users',
+                  'updates',
+                  'tickets',
+                  'team',
+                  'audit',
+                ] as AdminTabId[]
+              ).filter((id) => canRoleAccessTab(activeRole, id)).length
+            }{' '}
+            Modules · {ADMIN_ROLE_META[activeRole].label}
+          </span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
           {(
             [
               {
-                id: 'topups',
+                id: 'topups' as AdminTabId,
                 label: 'Top-Ups',
                 badge: String(dashboard?.stats.pendingCount ?? 0),
                 icon: Wallet,
               },
               {
-                id: 'orders',
+                id: 'orders' as AdminTabId,
                 label: 'Orders',
                 badge: String(dashboard?.orders.length ?? 0),
                 icon: Receipt,
               },
               {
-                id: 'catalog',
+                id: 'catalog' as AdminTabId,
                 label: 'Games & Pricing',
                 badge: String(gamesCatalog.length),
                 icon: Gamepad2,
               },
               {
-                id: 'flash',
+                id: 'flash' as AdminTabId,
                 label: 'Flash Sales',
                 icon: Zap,
               },
               {
-                id: 'promo',
+                id: 'promo' as AdminTabId,
                 label: 'Promo & VIP',
                 icon: Crown,
               },
               {
-                id: 'payments',
+                id: 'payments' as AdminTabId,
                 label: 'Payment Accounts',
                 icon: CreditCard,
               },
               {
-                id: 'banners',
+                id: 'banners' as AdminTabId,
                 label: 'Banners',
                 icon: LayoutTemplate,
               },
               {
-                id: 'contacts',
+                id: 'contacts' as AdminTabId,
                 label: 'Contacts & APK',
                 icon: Smartphone,
               },
               {
-                id: 'sheets',
+                id: 'sheets' as AdminTabId,
                 label: 'Google Sheets',
                 icon: FileSpreadsheet,
               },
               {
-                id: 'compare',
+                id: 'compare' as AdminTabId,
                 label: 'Compare & Profit',
                 icon: TrendingUp,
               },
               {
-                id: 'users',
+                id: 'users' as AdminTabId,
                 label: 'Users',
                 badge: String(dashboard?.users.length ?? 0),
                 icon: Users,
               },
               {
-                id: 'updates',
+                id: 'updates' as AdminTabId,
                 label: 'Updates',
                 icon: Megaphone,
               },
               {
-                id: 'tickets',
+                id: 'tickets' as AdminTabId,
                 label: 'Support',
                 badge: String(dashboard?.tickets.length ?? 0),
                 icon: Headphones,
               },
-            ] as const
-          ).map((tab) => {
+              {
+                id: 'team' as AdminTabId,
+                label: 'Team & RBAC',
+                badge: String(allowlist.filter((e) => e.active).length),
+                icon: UserCog,
+              },
+              {
+                id: 'audit' as AdminTabId,
+                label: 'Audit Log',
+                badge: String(auditLogs.length),
+                icon: History,
+              },
+            ]
+          )
+            .filter((tab) => canRoleAccessTab(activeRole, tab.id))
+            .map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -2696,6 +2903,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
           onRejectTopUp={setRejectingTx}
           onCancelTopUp={setCancellingTx}
           onRequestPurgeAll={() => {
+            if (activeRole !== 'owner') {
+              playErrorSound();
+              onToast('error', 'Owner သာ Delete / Purge ပြုလုပ်နိုင်ပါသည်');
+              return;
+            }
             setPurgeConfirmText('');
             setPurgeModalScope('all');
           }}
@@ -2713,6 +2925,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
           actionOrderId={actionOrderId}
           onChangeSearch={setOrderSearch}
           onRequestPurgeAll={() => {
+            if (activeRole !== 'owner') {
+              playErrorSound();
+              onToast('error', 'Owner သာ Delete / Purge ပြုလုပ်နိုင်ပါသည်');
+              return;
+            }
             setPurgeConfirmText('');
             setPurgeModalScope('all');
           }}
@@ -2728,769 +2945,78 @@ export const AdminView: React.FC<AdminViewProps> = ({
         />
       )}
 
-      {/* Sub-Page 3: Games, Drag-and-Drop Reorder, Sections, Per-Server Pricing & Top-Bar Confirm */}
+      {/* Sub-Page 3: Apple SaaS Box-Card Games, Pass, Server Prices & Pricing Manager */}
       {activeTab === 'catalog' && (
-        <div className="space-y-4">
-          <div className="rounded-[24px] apple-glass-surface border border-white/[0.12] p-4 sm:p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div>
-                <h2 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
-                  Games &amp; Item Products Management ({gamesCatalog.length})
-                </h2>
-                <p className="text-[11px] text-[#94A3B8] mt-0.5">
-                  Product Holder များကို ဖိဆွဲ၍ နံပါတ်စဉ်စီခြင်း၊ Image/Icon ပြောင်းခြင်းနှင့် MMK Tiered Auto-Sync ပြုလုပ်ခြင်း
-                </p>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="relative w-48 sm:w-56">
-                  <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={catalogGameSearch}
-                    onChange={(e) => setCatalogGameSearch(e.target.value)}
-                    placeholder="Search 87+ games..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-black/45 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                  />
-                </div>
-                {catalogOverrides[editGameId] && (
-                  <button
-                    type="button"
-                    disabled={savingCatalog || bulkApplyingAll || syncingMmkCatalog}
-                    onClick={() => void handleResetCatalogOverride()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.14] text-xs font-semibold text-[#FACC15] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Game Default</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 max-h-64 overflow-y-auto pr-1">
-              {filteredCatalogGames.map((g) => {
-                const selected = g.id === editGameId;
-                const customized = Boolean(catalogOverrides[g.id]);
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setEditGameId(g.id)}
-                    className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-2.5 min-w-0 ${
-                      selected
-                        ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] shadow-md'
-                        : 'bg-white/[0.03] hover:bg-white/[0.07] text-[#E2E8F0] border-white/[0.1] hover:border-[#FACC15]/50'
-                    }`}
-                  >
-                    <div className="w-9 h-9 rounded-xl overflow-hidden bg-black/50 border border-white/[0.14] shrink-0">
-                      <GameArtwork title={g.title} imageUrl={g.imageUrl} svgMotif={g.svgMotif} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold truncate">{g.title}</div>
-                      <div
-                        className={`text-[10px] truncate tabular-nums ${
-                          selected ? 'text-[#06070A]/75 font-semibold' : 'text-[#94A3B8]'
-                        }`}
-                      >
-                        {g.packages.length} items{customized ? ' · Edited' : ''}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <form
-            onSubmit={(e) => void handleSaveCatalogOverride(e)}
-            className="rounded-[24px] apple-glass-surface border border-white/[0.12] overflow-hidden"
-          >
-            {/* TOP CONFIRM BAR */}
-            <div className="px-4 sm:px-5 py-3.5 bg-[#0D1017]/95 border-b border-yellow-400/25 flex items-center justify-between gap-3 flex-wrap">
-              <div className="text-xs text-[#94A3B8]">
-                {hasUnsavedCatalog ? (
-                  <span className="text-[#FACC15] font-bold">
-                    ● Unsaved Changes · {editTitle || editGameId} ({editPackages.length} products)
-                  </span>
-                ) : (
-                  <span>
-                    Configuring <strong className="text-[#F8FAFC]">{editTitle || editGameId}</strong> ·{' '}
-                    {editPackages.length} products
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  disabled={savingCatalog || bulkApplyingAll || syncingMmkCatalog || syncingSoCatalog}
-                  onClick={() => void handleSyncSingleGameMmk()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-300 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  {syncingMmkCatalog ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  )}
-                  <span>{syncingMmkCatalog ? 'Syncing MMK...' : 'Sync with MMK'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={savingCatalog || bulkApplyingAll || syncingMmkCatalog || syncingSoCatalog}
-                  onClick={() => void handleSyncSingleGameSo()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-300 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  {syncingSoCatalog ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  )}
-                  <span>{syncingSoCatalog ? 'Syncing So...' : 'Sync with So Game Shop'}</span>
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={savingCatalog || bulkApplyingAll || syncingMmkCatalog || syncingSoCatalog}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  {savingCatalog ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5" />
-                  )}
-                  <span>{savingCatalog ? 'Saving...' : 'Confirm & Save Changes'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Section A: Game Identity & Cover Icon */}
-            <div className="p-4 sm:p-5 space-y-4 border-b border-white/[0.08]">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-xs sm:text-sm font-bold text-[#FACC15]">
-                  01. Game Icon &amp; Nick Name
-                </h3>
-                <span className="font-mono text-[11px] text-[#94A3B8]">ID: {editGameId}</span>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-start gap-4">
-                <div className="flex flex-col items-center gap-2 shrink-0">
-                  <div className="w-20 h-20 rounded-2xl overflow-hidden border border-yellow-400/40 bg-black/70 shadow-lg">
-                    <GameArtwork
-                      title={editTitle || editGameId}
-                      imageUrl={editImageUrl || undefined}
-                      svgMotif={activeCatalogGame?.svgMotif}
-                    />
-                  </div>
-                  {editImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditImageUrl('');
-                        setHasUnsavedCatalog(true);
-                      }}
-                      className="text-[10px] font-medium text-[#94A3B8] hover:text-red-300 cursor-pointer"
-                    >
-                      Clear Icon
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
-                      Game Name (Card Title)
-                    </label>
-                    <input
-                      type="text"
-                      value={editTitle}
-                      onChange={(e) => {
-                        setEditTitle(e.target.value);
-                        setHasUnsavedCatalog(true);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl bg-black/45 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
-                      Game Nick Name / Banner
-                    </label>
-                    <input
-                      type="text"
-                      value={editBannerSubtitle}
-                      onChange={(e) => {
-                        setEditBannerSubtitle(e.target.value);
-                        setHasUnsavedCatalog(true);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl bg-black/45 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
-                      Category / Subtitle
-                    </label>
-                    <input
-                      type="text"
-                      value={editCategoryLabel}
-                      onChange={(e) => {
-                        setEditCategoryLabel(e.target.value);
-                        setHasUnsavedCatalog(true);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl bg-black/45 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
-                      Game Icon URL or Upload Image (Cloud Storage)
-                    </label>
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                      <input
-                        type="text"
-                        value={editImageUrl}
-                        onChange={(e) => {
-                          setEditImageUrl(e.target.value);
-                          setHasUnsavedCatalog(true);
-                        }}
-                        placeholder="https://... or /assets/..."
-                        className="flex-1 px-3 py-2 rounded-xl bg-black/45 border border-white/[0.12] focus:border-[#FACC15] text-xs font-mono text-[#F8FAFC] focus:outline-none"
-                      />
-                      <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-xs font-semibold text-[#FACC15] cursor-pointer whitespace-nowrap shrink-0">
-                        {uploadingIconKey === 'game-cover' ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
-                        )}
-                        <span>Upload Game Icon</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          className="sr-only"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = '';
-                            void handleUploadIconFile(f, 'game-cover', (url) =>
-                              setEditImageUrl(url)
-                            );
-                          }}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Section B: Percentage Price Adjuster */}
-            <div className="p-4 sm:p-5 space-y-3.5 border-b border-white/[0.08] bg-white/[0.015]">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Percent className="w-4 h-4 text-[#FACC15]" />
-                  <h3 className="font-display text-xs sm:text-sm font-bold text-[#FACC15]">
-                    02. Percentage Price Adjuster
-                  </h3>
-                </div>
-                {undoPackagesBackup && (
-                  <button
-                    type="button"
-                    onClick={handleUndoPercentAdjustment}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-semibold text-[#E2E8F0] cursor-pointer whitespace-nowrap"
-                  >
-                    <Undo2 className="w-3 h-3" />
-                    <span>Undo %</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
-                <div className="lg:col-span-5 space-y-1.5">
-                  <span className="block text-[11px] text-[#94A3B8]">Quick % Presets</span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {PERCENT_PRESETS.map((pct) => {
-                      const active = Number(percentValue) === pct;
-                      return (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() => setPercentValue(String(pct))}
-                          className={`px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold border cursor-pointer transition-colors tabular-nums ${
-                            active
-                              ? 'apple-glass-yellow text-[#06070A] border-[#FACC15]'
-                              : pct < 0
-                              ? 'bg-red-500/10 border-red-500/25 text-red-300 hover:bg-red-500/20'
-                              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20'
-                          }`}
-                        >
-                          {pct > 0 ? `+${pct}%` : `${pct}%`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="lg:col-span-2">
-                  <label className="block text-[11px] text-[#94A3B8] mb-1">Custom (%)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min={-90}
-                    max={500}
-                    value={percentValue}
-                    onChange={(e) => setPercentValue(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-black/45 border border-yellow-400/30 focus:border-[#FACC15] text-xs font-mono font-bold text-[#FACC15] tabular-nums focus:outline-none"
-                  />
-                </div>
-
-                <div className="lg:col-span-2">
-                  <label className="block text-[11px] text-[#94A3B8] mb-1">Round Nearest</label>
-                  <select
-                    value={roundingStep}
-                    onChange={(e) => setRoundingStep(Number(e.target.value) as 1 | 10 | 100)}
-                    className="w-full px-2.5 py-2 rounded-xl bg-[#0D0F15] border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                  >
-                    <option value={10}>10 Ks</option>
-                    <option value={100}>100 Ks</option>
-                    <option value={1}>1 Ks (Exact)</option>
-                  </select>
-                </div>
-
-                <div className="lg:col-span-3 flex flex-col sm:flex-row lg:flex-col gap-2">
-                  <button
-                    type="button"
-                    disabled={!isValidPercent || bulkApplyingAll}
-                    onClick={handleApplyPercentToSelectedGame}
-                    className="w-full px-3.5 py-2 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] border border-yellow-400/40 text-xs font-bold text-[#FACC15] cursor-pointer disabled:opacity-45 whitespace-nowrap transition-colors"
-                  >
-                    Apply to {editTitle || editGameId}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isValidPercent || bulkApplyingAll || savingCatalog}
-                    onClick={() => void handleBulkApplyPercentAllGames()}
-                    className="w-full px-3.5 py-2 rounded-xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 cursor-pointer disabled:opacity-45 whitespace-nowrap transition-all"
-                  >
-                    {bulkApplyingAll ? 'Updating All...' : 'Apply & Save All Games'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-[#94A3B8]">
-                Preview Example (10,000 Ks):{' '}
-                <strong className="font-mono text-[#F8FAFC] tabular-nums">
-                  10,000 Ks → {samplePreviewPrice.toLocaleString()} Ks
-                </strong>
-              </div>
-            </div>
-
-            {/* Section C: Products Manager with Sections, Drag-and-Drop Reorder & Per-Server Prices */}
-            <div className="p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xs sm:text-sm font-bold text-[#FACC15]">
-                    03. Game Item Products ({editPackages.length})
-                  </h3>
-                  <p className="text-[11px] text-[#94A3B8] mt-0.5">
-                    {isReorderEnabled
-                      ? 'Product Holder များကို ဖိဆွဲ၍ (သို့) Up/Down ခလုတ်ဖြင့် နံပါတ်စဉ်ပြောင်းနိုင်ပါသည်'
-                      : 'နံပါတ်စဉ်ရွှေ့ရန် Section Filter ကို ALL နှင့် Search ကို ရှင်းထားပေးပါ'}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 sm:w-56">
-                    <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={productSearch}
-                      onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder="Search product..."
-                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-black/45 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddPackageRow}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Product</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Section Filter Strip */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => setCatalogSectionFilter('ALL')}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer ${
-                    catalogSectionFilter === 'ALL'
-                      ? 'apple-glass-yellow text-[#06070A] border-[#FACC15]'
-                      : 'bg-white/[0.04] text-[#CBD5E1] border-white/[0.1]'
-                  }`}
-                >
-                  All Sections ({editPackages.length})
-                </button>
-                {catalogSections.map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => setCatalogSectionFilter(sec)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer ${
-                      catalogSectionFilter === sec
-                        ? 'apple-glass-yellow text-[#06070A] border-[#FACC15]'
-                        : 'bg-white/[0.04] text-[#CBD5E1] border-white/[0.1]'
-                    }`}
-                  >
-                    {sec}
-                  </button>
-                ))}
-              </div>
-
-              {filteredProductRows.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-black/30 border border-white/[0.08] text-center space-y-2">
-                  <p className="text-xs text-[#94A3B8]">ကိုက်ညီသော Product မတွေ့ပါ။</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProductSearch('');
-                      setCatalogSectionFilter('ALL');
-                    }}
-                    className="px-3.5 py-1.5 rounded-lg bg-white/[0.08] text-xs font-semibold text-[#FACC15] cursor-pointer"
-                  >
-                    Show All Products
-                  </button>
-                </div>
-              ) : (
-                <div className="divide-y divide-white/[0.08] border border-white/[0.1] rounded-2xl bg-black/25 max-h-[60vh] overflow-y-auto">
-                  {filteredProductRows.map(({ pkg, idx }) => {
-                    const defaultPrice = baseDefaultPackagesById.get(pkg.id);
-                    const priceDeltaPct =
-                      defaultPrice && defaultPrice > 0 && pkg.priceMmk !== defaultPrice
-                        ? Math.round(((pkg.priceMmk - defaultPrice) / defaultPrice) * 100)
-                        : null;
-                    const serverOpts = activeCatalogGame?.serverOptions ?? [];
-                    const isServerExpanded = expandedServerIdx === idx;
-
-                    return (
-                      <div
-                        key={pkg.id || idx}
-                        draggable={isReorderEnabled}
-                        onDragStart={() => {
-                          if (isReorderEnabled) setDraggedPkgIdx(idx);
-                        }}
-                        onDragOver={(e) => {
-                          if (isReorderEnabled) e.preventDefault();
-                        }}
-                        onDrop={() => {
-                          if (
-                            isReorderEnabled &&
-                            draggedPkgIdx !== null &&
-                            draggedPkgIdx !== idx
-                          ) {
-                            movePackageRow(draggedPkgIdx, idx);
-                          }
-                          setDraggedPkgIdx(null);
-                        }}
-                        onDragEnd={() => setDraggedPkgIdx(null)}
-                        className={`p-3.5 sm:p-4 space-y-3 transition-colors ${
-                          draggedPkgIdx === idx ? 'opacity-50 bg-yellow-400/[0.06]' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-3 flex-wrap">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {isReorderEnabled && (
-                              <span
-                                title="Drag to reorder"
-                                className="p-1.5 rounded-lg bg-white/[0.05] text-[#94A3B8] hover:text-[#FACC15] cursor-grab active:cursor-grabbing shrink-0"
-                              >
-                                <GripVertical className="w-4 h-4" />
-                              </span>
-                            )}
-                            <span className="px-2 py-0.5 rounded-lg bg-white/[0.08] font-mono text-[11px] font-extrabold text-[#FACC15] tabular-nums shrink-0">
-                              #{idx + 1}
-                            </span>
-                            <div className="w-11 h-10 rounded-xl bg-black/60 border border-white/[0.12] flex items-center justify-center shrink-0 overflow-hidden">
-                              <ItemArt
-                                artType={pkg.artType}
-                                iconUrl={pkg.iconUrl}
-                                sizeClass="w-9 h-8"
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-xs sm:text-sm font-bold text-[#F8FAFC] truncate">
-                                {pkg.label || 'Untitled Product'}
-                              </div>
-                              <div className="flex items-center gap-2 text-[10px] font-mono text-[#94A3B8] tabular-nums">
-                                <span className="truncate">{pkg.section}</span>
-                                {priceDeltaPct !== null && (
-                                  <>
-                                    <span>·</span>
-                                    <span
-                                      className={
-                                        priceDeltaPct > 0
-                                          ? 'text-emerald-400 font-semibold'
-                                          : 'text-amber-300 font-semibold'
-                                      }
-                                    >
-                                      {priceDeltaPct > 0 ? `+${priceDeltaPct}%` : `${priceDeltaPct}%`}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                            {isReorderEnabled && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={idx === 0}
-                                  onClick={() => movePackageRow(idx, idx - 1)}
-                                  aria-label="Move product up"
-                                  className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#CBD5E1] disabled:opacity-30 cursor-pointer"
-                                >
-                                  <ArrowUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === editPackages.length - 1}
-                                  onClick={() => movePackageRow(idx, idx + 1)}
-                                  aria-label="Move product down"
-                                  className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#CBD5E1] disabled:opacity-30 cursor-pointer"
-                                >
-                                  <ArrowDown className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-
-                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-[11px] font-semibold text-[#E2E8F0] cursor-pointer whitespace-nowrap">
-                              {uploadingIconKey === `pkg-${idx}` ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FACC15]" />
-                              ) : (
-                                <Upload className="w-3.5 h-3.5 text-[#FACC15]" />
-                              )}
-                              <span>Image</span>
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  e.target.value = '';
-                                  void handleUploadIconFile(f, `pkg-${idx}`, (url) =>
-                                    handlePackageFieldChange(idx, 'iconUrl', url)
-                                  );
-                                }}
-                              />
-                            </label>
-
-                            {serverOpts.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedServerIdx(isServerExpanded ? null : idx)
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/[0.12] text-[11px] font-semibold text-[#FACC15] cursor-pointer whitespace-nowrap"
-                              >
-                                <span>Server Prices</span>
-                                <ChevronDown
-                                  className={`w-3 h-3 transition-transform ${
-                                    isServerExpanded ? 'rotate-180' : ''
-                                  }`}
-                                />
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleRemovePackageRow(idx)}
-                              aria-label={`Remove ${pkg.label}`}
-                              className="p-2 rounded-xl bg-red-500/12 border border-red-500/25 text-red-400 hover:bg-red-500/25 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">
-                              Product Name
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.label}
-                              onChange={(e) =>
-                                handlePackageFieldChange(idx, 'label', e.target.value)
-                              }
-                              className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">
-                              Sell Price (MMK)
-                            </label>
-                            <input
-                              type="number"
-                              min={100}
-                              max={50000000}
-                              value={pkg.priceMmk}
-                              onChange={(e) =>
-                                handlePackageFieldChange(
-                                  idx,
-                                  'priceMmk',
-                                  Math.max(0, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full px-2.5 py-2 rounded-xl bg-black/50 border border-yellow-400/30 focus:border-[#FACC15] text-xs font-price font-bold text-[#FACC15] focus:outline-none"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">
-                              Buy Cost (MMK)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={50000000}
-                              value={pkg.costMmk ?? 0}
-                              onChange={(e) =>
-                                handlePackageFieldChange(
-                                  idx,
-                                  'costMmk',
-                                  Math.max(0, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full px-2.5 py-2 rounded-xl bg-black/50 border border-white/[0.12] focus:border-emerald-400 text-xs font-price font-bold text-emerald-300 focus:outline-none"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">
-                              Icon Style
-                            </label>
-                            <select
-                              value={pkg.artType}
-                              onChange={(e) =>
-                                handlePackageFieldChange(
-                                  idx,
-                                  'artType',
-                                  e.target.value as ItemArtType
-                                )
-                              }
-                              className="w-full px-2 py-2 rounded-xl bg-[#0D0F15] border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
-                            >
-                              {ITEM_ART_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">
-                              Badge Tag
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.tag ?? ''}
-                              placeholder="HOT / 2X"
-                              onChange={(e) =>
-                                handlePackageFieldChange(idx, 'tag', e.target.value)
-                              }
-                              className="w-full px-2.5 py-2 rounded-xl bg-black/50 border border-white/[0.12] focus:border-[#FACC15] text-xs font-mono text-[#F8FAFC] focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">Section</label>
-                            <input
-                              type="text"
-                              value={pkg.section}
-                              onChange={(e) =>
-                                handlePackageFieldChange(idx, 'section', e.target.value)
-                              }
-                              className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#CBD5E1] focus:outline-none"
-                            />
-                          </div>
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] text-[#94A3B8] mb-1">
-                              Sub-label
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.subLabel}
-                              onChange={(e) =>
-                                handlePackageFieldChange(idx, 'subLabel', e.target.value)
-                              }
-                              className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#CBD5E1] focus:outline-none"
-                            />
-                          </div>
-                          <div className="sm:col-span-4">
-                            <label className="flex items-center gap-1 text-[10px] text-[#94A3B8] mb-1">
-                              <ImageIcon className="w-3 h-3 text-[#FACC15]" />
-                              <span>Custom Product Image URL</span>
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.iconUrl ?? ''}
-                              placeholder="https://... or /assets/..."
-                              onChange={(e) =>
-                                handlePackageFieldChange(
-                                  idx,
-                                  'iconUrl',
-                                  e.target.value ? e.target.value : undefined
-                                )
-                              }
-                              className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.12] focus:border-[#FACC15] text-xs font-mono text-[#CBD5E1] focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Collapsible Per-Server Price Interface */}
-                        {isServerExpanded && serverOpts.length > 0 && (
-                          <div className="p-3 rounded-xl bg-black/45 border border-yellow-400/25 space-y-2">
-                            <div className="text-[11px] font-semibold text-[#FACC15]">
-                              Per-Server Prices (ကွက်လပ်ထားပါက Default Sell Price {pkg.priceMmk.toLocaleString()} Ks ကိုသုံးမည်)
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              {serverOpts.map((srv) => (
-                                <div key={srv.name}>
-                                  <label className="block text-[10px] text-[#94A3B8] mb-1">
-                                    {srv.flag ? `${srv.flag} ` : ''}
-                                    {srv.name}
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min={100}
-                                    value={pkg.serverPrices?.[srv.name] ?? ''}
-                                    placeholder={String(pkg.priceMmk)}
-                                    onChange={(e) =>
-                                      handleServerPriceChange(idx, srv.name, e.target.value)
-                                    }
-                                    className="w-full px-2.5 py-1.5 rounded-lg bg-black/55 border border-white/[0.14] focus:border-[#FACC15] text-xs font-price text-[#F8FAFC] focus:outline-none"
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </form>
-        </div>
+        <AdminCatalogTab
+          gamesCatalog={gamesCatalog}
+          catalogOverrides={catalogOverrides}
+          editGameId={editGameId}
+          editTitle={editTitle}
+          editBannerSubtitle={editBannerSubtitle}
+          editCategoryLabel={editCategoryLabel}
+          editImageUrl={editImageUrl}
+          editPackages={editPackages}
+          activeCatalogGame={activeCatalogGame}
+          baseDefaultPackagesById={baseDefaultPackagesById}
+          catalogSections={catalogSections}
+          catalogSectionFilter={catalogSectionFilter}
+          productSearch={productSearch}
+          catalogGameSearch={catalogGameSearch}
+          savingCatalog={savingCatalog}
+          syncingMmkCatalog={syncingMmkCatalog}
+          syncingSoCatalog={syncingSoCatalog}
+          bulkApplyingAll={bulkApplyingAll}
+          uploadingIconKey={uploadingIconKey}
+          hasUnsavedCatalog={hasUnsavedCatalog}
+          percentValue={percentValue}
+          roundingStep={roundingStep}
+          isValidPercent={isValidPercent}
+          samplePreviewPrice={samplePreviewPrice}
+          hasUndoBackup={Boolean(undoPackagesBackup)}
+          percentPresets={[...PERCENT_PRESETS]}
+          itemArtOptions={ITEM_ART_OPTIONS}
+          onSelectGame={(gameId) => {
+            if (gameId !== editGameId) {
+              hasUnsavedCatalogRef.current = false;
+              setHasUnsavedCatalog(false);
+              setEditGameId(gameId);
+            }
+          }}
+          onChangeGameSearch={setCatalogGameSearch}
+          onChangeTitle={(val) => {
+            setEditTitle(val);
+            setHasUnsavedCatalog(true);
+          }}
+          onChangeBannerSubtitle={(val) => {
+            setEditBannerSubtitle(val);
+            setHasUnsavedCatalog(true);
+          }}
+          onChangeCategoryLabel={(val) => {
+            setEditCategoryLabel(val);
+            setHasUnsavedCatalog(true);
+          }}
+          onChangeImageUrl={(val) => {
+            setEditImageUrl(val);
+            setHasUnsavedCatalog(true);
+          }}
+          onChangeSectionFilter={setCatalogSectionFilter}
+          onChangeProductSearch={setProductSearch}
+          onChangePercentValue={setPercentValue}
+          onChangeRoundingStep={setRoundingStep}
+          onPackageFieldChange={handlePackageFieldChange}
+          onServerPriceChange={handleServerPriceChange}
+          onMovePackage={movePackageRow}
+          onAddPackage={handleAddPackageRow}
+          onRemovePackage={handleRemovePackageRow}
+          onUploadIcon={handleUploadIconFile}
+          onApplyPercentSelected={handleApplyPercentToSelectedGame}
+          onUndoPercent={handleUndoPercentAdjustment}
+          onBulkApplyPercentAll={handleBulkApplyPercentAllGames}
+          onSyncMmk={handleSyncSingleGameMmk}
+          onSyncSo={handleSyncSingleGameSo}
+          onSaveCatalog={handleSaveCatalogOverride}
+          onResetOverride={handleResetCatalogOverride}
+        />
       )}
 
       {/* Sub-Page 4: Payment Accounts & Availability */}
@@ -3566,7 +3092,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
                       <div className="text-right">
-                        <div className="font-mono text-xs sm:text-sm font-extrabold text-emerald-400 tabular-nums">
+                        <div className="font-price text-sm font-extrabold text-emerald-400 tabular-nums">
                           {u.walletBalance.toLocaleString()} Ks
                         </div>
                         <div className="text-[10px] text-[#94A3B8] tabular-nums">
@@ -3884,6 +3410,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Sub-Page 12: Flash Sales & Limited-Time Deals */}
       {activeTab === 'flash' && (
         <AdminFlashSalesTab gamesCatalog={gamesCatalog} onToast={onToast} />
+      )}
+
+      {/* Sub-Page 13: Multi-Admin Team & RBAC Allowlist (Owner Only) */}
+      {activeTab === 'team' && adminProfile && adminProfile.role === 'owner' && (
+        <AdminTeamTab
+          currentAdmin={adminProfile}
+          allowlist={allowlist}
+          activeAdmins={activeAdmins}
+          onToast={onToast}
+        />
+      )}
+
+      {/* Sub-Page 14: Immutable Admin Audit Log */}
+      {activeTab === 'audit' && adminProfile && (
+        <AdminAuditLogTab currentAdmin={adminProfile} logs={auditLogs} />
       )}
 
 
@@ -4279,7 +3820,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div className="p-3 rounded-xl bg-black/45 border border-white/[0.1]">
                   <div className="text-[10px] text-[#94A3B8]">Wallet Balance</div>
-                  <div className="font-mono font-extrabold text-emerald-400 mt-0.5 tabular-nums">
+                  <div className="font-price text-sm font-extrabold text-emerald-400 mt-0.5 tabular-nums">
                     {selectedUserDetail.walletBalance.toLocaleString()} Ks
                   </div>
                 </div>

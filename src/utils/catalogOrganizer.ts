@@ -236,28 +236,52 @@ export function ensureUniquePackageIds<T extends { id: string }>(
   return { packages: deduped, changed };
 }
 
+export interface OrganizePackagesOptions {
+  preserveOrder?: boolean;
+  preserveLabels?: boolean;
+}
+
 /**
  * Deduplicates duplicate scraped items, drops corrupted substring-matched rows,
  * classifies every item into the exact MMK Game Shop section structure,
  * normalizes display labels, sorts sections & amounts ascending,
  * and guarantees strictly unique IDs.
+ *
+ * Pass `{ preserveOrder: true, preserveLabels: true }` for Admin-saved overrides
+ * so manual drag-and-drop ordering and custom section/label edits stick reliably.
  */
 export function sanitizeAndOrganizePackages<T extends OrganizablePackage>(
   gameId: string,
-  packages: T[]
+  packages: T[],
+  options: OrganizePackagesOptions = {}
 ): { packages: T[]; changed: boolean } {
+  const preserveOrder = Boolean(options.preserveOrder);
+  const preserveLabels = Boolean(options.preserveLabels);
   let changed = false;
+
+  if (preserveOrder && preserveLabels) {
+    // Keep exact Admin order, custom sections, and custom labels — only enforce unique IDs.
+    const { packages: uniquePkgs, changed: idsChanged } = ensureUniquePackageIds(gameId, packages);
+    return { packages: uniquePkgs, changed: idsChanged };
+  }
+
   const byKey = new Map<string, T>();
   const orderedKeys: string[] = [];
 
   for (const pkg of packages) {
-    if (isCorruptedScrapedPrice(gameId, pkg)) {
+    if (!preserveLabels && isCorruptedScrapedPrice(gameId, pkg)) {
       changed = true;
       continue;
     }
-    const key = canonicalPackageKey(gameId, pkg.label) || pkg.id;
-    const cleanSection = classifyPackageSection(gameId, pkg.label, pkg.section);
-    const cleanLabel = normalizeDisplayLabel(gameId, pkg.label);
+    const key = preserveLabels
+      ? pkg.id || canonicalPackageKey(gameId, pkg.label)
+      : canonicalPackageKey(gameId, pkg.label) || pkg.id;
+    const cleanSection = preserveLabels
+      ? pkg.section || 'Packages'
+      : classifyPackageSection(gameId, pkg.label, pkg.section);
+    const cleanLabel = preserveLabels
+      ? pkg.label
+      : normalizeDisplayLabel(gameId, pkg.label);
     const nextPkg: T =
       cleanSection !== pkg.section || cleanLabel !== pkg.label
         ? { ...pkg, section: cleanSection, label: cleanLabel }
@@ -290,16 +314,18 @@ export function sanitizeAndOrganizePackages<T extends OrganizablePackage>(
   }
 
   const dedupedList = orderedKeys.map((k) => byKey.get(k)!);
-  const beforeOrder = dedupedList.map((p) => p.id).join('|');
-  dedupedList.sort((a, b) => {
-    const [ga, na, pa] = packageSortWeight(gameId, a);
-    const [gb, nb, pb] = packageSortWeight(gameId, b);
-    if (ga !== gb) return ga - gb;
-    if (na !== nb) return na - nb;
-    return pa - pb;
-  });
-  if (dedupedList.map((p) => p.id).join('|') !== beforeOrder) {
-    changed = true;
+  if (!preserveOrder) {
+    const beforeOrder = dedupedList.map((p) => p.id).join('|');
+    dedupedList.sort((a, b) => {
+      const [ga, na, pa] = packageSortWeight(gameId, a);
+      const [gb, nb, pb] = packageSortWeight(gameId, b);
+      if (ga !== gb) return ga - gb;
+      if (na !== nb) return na - nb;
+      return pa - pb;
+    });
+    if (dedupedList.map((p) => p.id).join('|') !== beforeOrder) {
+      changed = true;
+    }
   }
 
   const { packages: uniquePkgs, changed: idsChanged } = ensureUniquePackageIds(gameId, dedupedList);

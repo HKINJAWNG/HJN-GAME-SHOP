@@ -153,13 +153,35 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const handleCopyAccountNumber = async () => {
     if (!provider || !provider.available) return;
+    const rawNum = provider.accountNumber.replace(/\s+/g, '');
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(provider.accountNumber.replace(/\s+/g, ''));
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(rawNum);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = rawNum;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       setCopiedNum(true);
       onCopySuccess?.(`${provider.name} အကောင့်နံပါတ် Copy ယူပြီးပါပြီ`);
       setTimeout(() => setCopiedNum(false), 1800);
-    } catch {
-      // Ignore clipboard failure
     }
   };
 
@@ -245,17 +267,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
     try {
       const manualRef = refCodeInput.trim().slice(0, 60);
       if (manualRef.length >= 4 && provider) {
-        const dup = await checkDuplicateTopUpRefOnServer({
-          method: provider.name,
-          referenceCode: manualRef,
-          action: 'check',
-        });
-        if (dup.duplicate) {
-          playErrorSound();
-          const msg = `ဤ Reference / Transaction ID (${manualRef}) ကို ငွေဖြည့်အော်ဒါအဖြစ် အသုံးပြုပြီးသား (သို့မဟုတ် စစ်ဆေးနေဆဲ) ဖြစ်ပါသည်။`;
-          setDuplicateRefWarning(msg);
-          setErrorMsg(msg);
-          return;
+        try {
+          const dup = await checkDuplicateTopUpRefOnServer({
+            method: provider.name,
+            referenceCode: manualRef,
+            action: 'check',
+          });
+          if (dup.duplicate) {
+            playErrorSound();
+            const msg = `ဤ Reference / Transaction ID (${manualRef}) ကို ငွေဖြည့်အော်ဒါအဖြစ် အသုံးပြုပြီးသား (သို့မဟုတ် စစ်ဆေးနေဆဲ) ဖြစ်ပါသည်။`;
+            setDuplicateRefWarning(msg);
+            setErrorMsg(msg);
+            return;
+          }
+        } catch {
+          // Allow server-side / admin review if pre-check endpoint temporarily fails
         }
       }
 
@@ -286,17 +312,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setDuplicateRefWarning('');
       return;
     }
-    const res = await checkDuplicateTopUpRefOnServer({
-      method: provider.name,
-      referenceCode: manualRef,
-      action: 'check',
-    });
-    if (res.duplicate) {
-      setDuplicateRefWarning(
-        `Reference ${manualRef} ကို ${provider.name} အတွက် တင်သွင်းပြီးသား ဖြစ်နေပါသည်။`
-      );
-    } else {
-      setDuplicateRefWarning('');
+    try {
+      const res = await checkDuplicateTopUpRefOnServer({
+        method: provider.name,
+        referenceCode: manualRef,
+        action: 'check',
+      });
+      if (res.duplicate) {
+        setDuplicateRefWarning(
+          `Reference ${manualRef} ကို ${provider.name} အတွက် တင်သွင်းပြီးသား ဖြစ်နေပါသည်။`
+        );
+      } else {
+        setDuplicateRefWarning('');
+      }
+    } catch {
+      // Ignore transient network errors on blur pre-check
     }
   };
 
@@ -336,36 +366,36 @@ export const WalletView: React.FC<WalletViewProps> = ({
   );
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-16 space-y-5">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-5">
       {/* Top Apple Yellow Glass Balance Card */}
-      <div className="relative overflow-hidden rounded-[24px] p-5 apple-glass-yellow text-[#06070A]">
+      <div className="relative overflow-hidden rounded-[26px] p-5 sm:p-6 apple-glass-yellow text-[#06070A]">
         <div
           aria-hidden="true"
           className="absolute -right-8 -bottom-10 w-36 h-36 rounded-full border-[14px] border-black/[0.08] pointer-events-none"
         />
 
         <div className="relative flex items-center justify-between gap-3 mb-5">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
               aria-label="နောက်သို့"
-              className="w-8 h-8 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4 text-[#06070A]" />
             </button>
-            <h1 className="font-display text-lg sm:text-xl font-bold text-[#06070A]">
-              {activeMode === 'topup' ? 'ငွေဖြည့်မည်' : 'ငွေဖြည့်မှတ်တမ်း Holder'}
+            <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#06070A] truncate">
+              {activeMode === 'topup' ? 'ငွေဖြည့်မည်' : 'ငွေဖြည့်မှတ်တမ်း'}
             </h1>
           </div>
 
           <button
             type="button"
             onClick={() => setActiveMode((prev) => (prev === 'topup' ? 'history' : 'topup'))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/15 hover:bg-black/25 text-xs font-semibold text-[#06070A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/15 hover:bg-black/25 text-xs font-bold text-[#06070A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Clock className="w-3.5 h-3.5" />
-            <span>
+            <span className="font-price tabular-nums">
               {activeMode === 'topup' ? `မှတ်တမ်း (${transactions.length})` : 'ငွေဖြည့်ရန်'}
             </span>
           </button>
@@ -373,28 +403,29 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
         <div className="relative flex items-end justify-between gap-3">
           <div>
-            <div className="text-xs font-medium text-[#06070A]/75 mb-0.5">လက်ကျန်ငွေ</div>
-            <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#06070A] tabular-nums">
-              {walletBalance.toLocaleString()} <span className="text-base font-bold">Ks</span>
+            <div className="text-xs font-semibold text-[#06070A]/75 mb-1">လက်ကျန်ငွေ</div>
+            <div className="font-price text-[34px] sm:text-[40px] font-extrabold leading-none tracking-[-0.03em] text-[#06070A] tabular-nums flex items-baseline gap-1.5">
+              <span>{walletBalance.toLocaleString()}</span>
+              <span className="text-base sm:text-lg font-extrabold opacity-80">Ks</span>
             </div>
           </div>
 
           {pendingTopUps.length > 0 && (
-            <div className="px-3 py-1 rounded-full bg-black/15 text-[11px] font-bold text-[#06070A] tabular-nums">
+            <div className="px-3 py-1 rounded-full bg-black/15 text-[11px] font-price font-extrabold text-[#06070A] tabular-nums">
               Pending: {pendingTopUps.length}
             </div>
           )}
         </div>
       </div>
 
-      {/* Apple Segmented Holder Switcher: Top Up | Top-Up History Holder */}
+      {/* Apple Segmented Holder Switcher: Top Up | Top-Up History */}
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full apple-glass-surface border border-white/[0.12]">
         <button
           type="button"
           onClick={() => setActiveMode('topup')}
-          className={`inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
+          className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
             activeMode === 'topup'
-              ? 'apple-glass-yellow text-[#06070A] font-bold'
+              ? 'apple-glass-yellow text-[#06070A] font-extrabold'
               : 'text-[#94A3B8] hover:text-[#FACC15]'
           }`}
         >
@@ -404,14 +435,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveMode('history')}
-          className={`inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
+          className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
             activeMode === 'history'
-              ? 'apple-glass-yellow text-[#06070A] font-bold'
+              ? 'apple-glass-yellow text-[#06070A] font-extrabold'
               : 'text-[#94A3B8] hover:text-[#FACC15]'
           }`}
         >
           <Clock className="w-3.5 h-3.5" />
-          <span>ငွေဖြည့်မှတ်တမ်း ({transactions.length})</span>
+          <span className="font-price tabular-nums">ငွေဖြည့်မှတ်တမ်း ({transactions.length})</span>
         </button>
       </div>
 
@@ -518,12 +549,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                     <div className="flex items-center gap-2 shrink-0 text-right">
                       <div>
-                        <span className="font-mono text-xs sm:text-sm font-bold text-[#FACC15] tabular-nums block">
+                        <span className="font-price text-sm sm:text-base font-extrabold text-[#FACC15] tabular-nums block">
                           +{tx.amountMmk.toLocaleString()} Ks
                         </span>
                         {typeof tx.originalAmountMmk === 'number' &&
                           tx.originalAmountMmk !== tx.amountMmk && (
-                            <span className="text-[10px] text-[#94A3B8] font-mono tabular-nums">
+                            <span className="text-[10px] text-[#94A3B8] font-price font-semibold tabular-nums">
                               (မူလ {tx.originalAmountMmk.toLocaleString()})
                             </span>
                           )}
@@ -563,10 +594,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
             {/* Step 1: Bank / Payment Provider */}
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-5 h-5 rounded-full apple-glass-yellow text-[#06070A] font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                <span className="w-6 h-6 rounded-full apple-glass-yellow text-[#06070A] font-price text-xs font-extrabold flex items-center justify-center shrink-0">
                   1
                 </span>
-                <span className="text-sm font-semibold text-[#F8FAFC]">ငွေလွှဲမည့်ဘဏ်</span>
+                <span className="text-sm font-bold text-[#F8FAFC]">ငွေလွှဲမည့်ဘဏ်</span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -629,7 +660,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       <div className="text-[11px] text-[#94A3B8] truncate">
                         {provider.name} · {provider.accountName}
                       </div>
-                      <div className="font-mono text-base font-bold text-[#F8FAFC] tabular-nums mt-0.5">
+                      <div className="font-price text-base sm:text-lg font-extrabold text-[#F8FAFC] tracking-[0.02em] tabular-nums mt-0.5">
                         {provider.available
                           ? provider.accountNumber
                           : 'This Payment is not available right now, Try with another Payment'}
@@ -641,7 +672,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyAccountNumber}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full apple-glass-yellow text-xs font-bold text-[#06070A] hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {copiedNum ? (
                         <>
@@ -664,10 +695,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full apple-glass-yellow text-[#06070A] font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-full apple-glass-yellow text-[#06070A] font-price text-xs font-extrabold flex items-center justify-center shrink-0">
                     2
                   </span>
-                  <span className="text-sm font-semibold text-[#F8FAFC]">ပမာဏ (အနည်းဆုံး ၁၀၀ ကျပ်)</span>
+                  <span className="text-sm font-bold text-[#F8FAFC]">ပမာဏ (အနည်းဆုံး ၁၀၀ ကျပ်)</span>
                 </div>
               </div>
 
@@ -682,10 +713,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         setAmountInput(String(amt));
                         setErrorMsg('');
                       }}
-                      className={`py-2.5 px-2 rounded-2xl border font-mono text-xs sm:text-sm font-bold tabular-nums transition-all cursor-pointer ${
+                      className={`min-h-[46px] py-2.5 px-2 rounded-2xl border font-price text-sm sm:text-[15px] font-extrabold tabular-nums transition-all cursor-pointer ${
                         active
-                          ? 'apple-glass-yellow-tint border-[#FACC15] text-[#FACC15]'
-                          : 'apple-glass-surface border-white/[0.12] text-[#F8FAFC] hover:border-yellow-400/45'
+                          ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] shadow-md'
+                          : 'apple-glass-surface border-white/[0.12] text-[#F8FAFC] hover:border-yellow-400/50'
                       }`}
                     >
                       {amt.toLocaleString()}
@@ -698,15 +729,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <div className="relative">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={100}
-                    step={100}
+                    step={1}
                     value={amountInput}
                     onChange={(e) => setAmountInput(e.target.value)}
                     placeholder="ပမာဏ (ဥပမာ 500, 1000)"
                     aria-label="ပမာဏ ရိုက်ထည့်ပါ"
-                    className="w-full pl-4 pr-14 py-3 text-sm font-mono apple-glass-surface border border-white/[0.12] focus:border-[#FACC15] rounded-2xl text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none tabular-nums"
+                    className="w-full min-h-[48px] pl-4 pr-16 py-3 text-base font-price font-extrabold apple-glass-surface border border-white/[0.12] focus:border-[#FACC15] rounded-2xl text-[#F8FAFC] placeholder:text-[#64748B] placeholder:font-sans placeholder:font-medium placeholder:text-xs focus:outline-none tabular-nums"
                   />
-                  <span className="absolute right-4 top-1/2 -translate-y-1/2 font-mono text-xs font-semibold text-[#94A3B8]">
+                  <span className="absolute right-4 top-1/2 -translate-y-1/2 font-price text-xs font-extrabold text-[#FACC15]">
                     MMK
                   </span>
                 </div>
@@ -722,7 +754,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     onBlur={() => void handleCheckRefOnBlur()}
                     placeholder="Transaction No / ID (Optional)"
                     aria-label="Payment Transaction No"
-                    className={`w-full px-4 py-3 text-sm font-mono apple-glass-surface border rounded-2xl text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none ${
+                    className={`w-full min-h-[48px] px-4 py-3 text-sm font-mono apple-glass-surface border rounded-2xl text-[#F8FAFC] placeholder:text-[#64748B] placeholder:font-sans focus:outline-none ${
                       duplicateRefWarning
                         ? 'border-red-500/70 focus:border-red-400'
                         : 'border-white/[0.12] focus:border-[#FACC15]'
@@ -738,10 +770,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
             {/* Step 3: Payment Receipt Image Holder */}
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-5 h-5 rounded-full apple-glass-yellow text-[#06070A] font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                <span className="w-6 h-6 rounded-full apple-glass-yellow text-[#06070A] font-price text-xs font-extrabold flex items-center justify-center shrink-0">
                   3
                 </span>
-                <span className="text-sm font-semibold text-[#F8FAFC]">ငွေလွှဲပြေစာ</span>
+                <span className="text-sm font-bold text-[#F8FAFC]">ငွေလွှဲပြေစာ</span>
               </div>
 
               <input
@@ -870,9 +902,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
             {/* Bottom Summary & CTA Box */}
             <div className="p-4 rounded-[22px] apple-glass-surface border border-white/[0.12] space-y-3">
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <span className="text-[#94A3B8]">{provider?.name || 'Payment'} သို့ လွှဲ</span>
-                <span className="font-mono font-bold text-[#F8FAFC] tabular-nums">
+              <div className="flex items-center justify-between gap-3 text-xs sm:text-sm">
+                <span className="text-[#94A3B8] font-medium">{provider?.name || 'Payment'} သို့ လွှဲ</span>
+                <span className="font-price text-base font-extrabold text-[#F8FAFC] tabular-nums">
                   {displaySummaryAmount}
                 </span>
               </div>
@@ -880,7 +912,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting || isPreparingReceipt || isBlockedByPending || !provider?.available}
-                className="w-full py-3 text-sm font-bold text-[#06070A] apple-glass-yellow hover:brightness-110 active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full min-h-[48px] py-3 text-sm font-extrabold text-[#06070A] apple-glass-yellow hover:brightness-110 active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isBlockedByPending
                   ? 'Pending Order စစ်ဆေးနေဆဲဖြစ်၍ စောင့်ဆိုင်းပေးပါ'
@@ -975,21 +1007,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   selectedTx.originalAmountMmk !== selectedTx.amountMmk && (
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-[#94A3B8]">User တင်ခဲ့သော ပမာဏ</span>
-                      <span className="font-mono text-[#CBD5E1] line-through tabular-nums">
+                      <span className="font-price font-semibold text-[#CBD5E1] line-through tabular-nums">
                         {selectedTx.originalAmountMmk.toLocaleString()} Ks
                       </span>
                     </div>
                   )}
                 <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
                   <span className="text-[#94A3B8]">အတည်ပြု ငွေဖြည့်ပမာဏ</span>
-                  <span className="font-mono text-sm font-extrabold text-[#FACC15] tabular-nums">
+                  <span className="font-price text-base font-extrabold text-[#FACC15] tabular-nums">
                     +{selectedTx.amountMmk.toLocaleString()} Ks
                   </span>
                 </div>
               </div>
 
               {selectedTx.status === 'Pending' && (
-                <div className="p-3 rounded-2xl apple-glass-yellow-tint border border-yellow-400/30 text-[11px] text-[#FDE047] leading-relaxed">
+                <div className="p-3 rounded-2xl apple-glass-yellow-tint border border-yellow-400/30 text-[11px] text-[#FACC15] leading-relaxed">
                   Admin မှ ငွေလွှဲပြေစာ စစ်ဆေးပြီးမှသာ Wallet ထဲသို့ အလိုအလျောက် ငွေထည့်သွင်းပေးပါမည်။
                 </div>
               )}

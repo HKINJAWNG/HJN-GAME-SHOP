@@ -695,8 +695,9 @@ export async function syncGameWithMmkShop(params: {
   gameId: string;
   slug?: string;
   force?: boolean;
+  priceOnly?: boolean;
 }): Promise<MmkSyncGameResult> {
-  return syncGameWithSupplier({ ...params, source: 'mmk' });
+  return syncGameWithSupplier({ ...params, source: 'mmk', priceOnly: params.priceOnly !== false });
 }
 
 export async function syncGameWithSupplier(params: {
@@ -704,6 +705,7 @@ export async function syncGameWithSupplier(params: {
   gameId: string;
   slug?: string;
   force?: boolean;
+  priceOnly?: boolean;
 }): Promise<MmkSyncGameResult> {
   const idToken = await auth.currentUser?.getIdToken();
   if (!idToken) {
@@ -719,7 +721,7 @@ export async function syncGameWithSupplier(params: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
     },
-    body: JSON.stringify(params),
+    body: JSON.stringify({ ...params, priceOnly: params.priceOnly !== false }),
   });
   return parseJsonResponse<MmkSyncGameResult>(res);
 }
@@ -977,7 +979,7 @@ export async function verifyAdminPasscodeGate(params: {
 export async function verifyAdminGoogleSession(params: {
   passcodeGateToken: string;
   idToken?: string;
-}): Promise<{ ok: boolean; isAdmin: boolean; message: string }> {
+}): Promise<{ ok: boolean; isAdmin: boolean; role?: string; message: string }> {
   const token = params.idToken || (await auth.currentUser?.getIdToken());
   if (!token) {
     throw new Error('Google Account ဝင်ရောက်ရန် လိုအပ်ပါသည်။');
@@ -993,7 +995,26 @@ export async function verifyAdminGoogleSession(params: {
       passcodeGateToken: params.passcodeGateToken,
     }),
   });
-  return parseJsonResponse<{ ok: boolean; isAdmin: boolean; message: string }>(res);
+  return parseJsonResponse<{ ok: boolean; isAdmin: boolean; role?: string; message: string }>(res);
+}
+
+export async function syncAdminAllowlistToServer(
+  entries: Array<{ email: string; displayName: string; role: string; active: boolean }>
+): Promise<{ ok: boolean; count: number }> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('Owner Authentication လိုအပ်ပါသည်။');
+  }
+  const res = await fetch('/api/admin/team/sync-allowlist', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ entries }),
+  });
+  return parseJsonResponse<{ ok: boolean; count: number }>(res);
 }
 
 export async function verifyAdminPasscode(
@@ -1060,7 +1081,7 @@ export async function confirmAdminPasscodeReset(
 
 export async function verifyAdminIdentityOnServer(
   idToken?: string
-): Promise<{ isAdmin: boolean; hasActiveSession: boolean }> {
+): Promise<{ isAdmin: boolean; role?: string; hasActiveSession: boolean }> {
   const token = idToken || (await auth.currentUser?.getIdToken().catch(() => undefined));
   if (!token) {
     return { isAdmin: false, hasActiveSession: false };
@@ -1075,12 +1096,12 @@ export async function verifyAdminIdentityOnServer(
   if (!res.ok) {
     return { isAdmin: false, hasActiveSession: false };
   }
-  return parseJsonResponse<{ isAdmin: boolean; hasActiveSession: boolean }>(res);
+  return parseJsonResponse<{ isAdmin: boolean; role?: string; hasActiveSession: boolean }>(res);
 }
 
 export async function fetchAdminSessionStatus(
   idToken?: string
-): Promise<{ authenticated: boolean }> {
+): Promise<{ authenticated: boolean; role?: string }> {
   const token = idToken || (await auth.currentUser?.getIdToken().catch(() => undefined));
   const headers: Record<string, string> = {};
   if (token) {

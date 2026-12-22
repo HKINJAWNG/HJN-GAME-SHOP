@@ -330,9 +330,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </div>
 
         <div className="relative mb-5">
-          <div className="text-xs font-medium text-[#06070A]/75">လက်ကျန်ငွေ</div>
-          <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#06070A] tabular-nums">
-            {walletBalance.toLocaleString()} <span className="text-sm font-bold">ကျပ်</span>
+          <div className="text-xs font-semibold text-[#06070A]/75 mb-1">လက်ကျန်ငွေ</div>
+          <div className="font-price text-[32px] sm:text-[36px] font-extrabold leading-none tracking-[-0.03em] text-[#06070A] tabular-nums flex items-baseline gap-1.5">
+            <span>{walletBalance.toLocaleString()}</span>
+            <span className="text-sm sm:text-base font-extrabold opacity-80">ကျပ်</span>
           </div>
 
           <div className="mt-3 max-w-sm">
@@ -613,18 +614,6 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('admin')}
-            className="w-full p-4 rounded-2xl apple-glass-panel border border-yellow-400/25 hover:border-[#FACC15] flex items-center justify-between gap-3 cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-[#FACC15]">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>Admin Panel (Wallet, Game Items &amp; Updates)</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[#FACC15]" />
-          </button>
 
           <div className="flex flex-wrap items-center justify-center gap-4 pt-1 text-[11px] text-[#94A3B8]">
             <button

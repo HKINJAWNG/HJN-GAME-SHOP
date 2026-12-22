@@ -351,6 +351,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
+      {/* Self Top-Up & Reseller Wholesale Identity Strip */}
+      <button
+        type="button"
+        onClick={() => onNavigate('guide')}
+        className={`w-full min-h-[46px] px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+          theme === 'light'
+            ? 'bg-white/80 backdrop-blur-md border-amber-500/25 hover:border-amber-500/50 text-slate-800 shadow-sm'
+            : 'apple-glass-panel border-white/[0.1] hover:border-[#FACC15]/45 text-[#E2E8F0]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Sparkles
+            className={`w-4 h-4 shrink-0 ${theme === 'light' ? 'text-amber-600' : 'text-[#FACC15]'}`}
+          />
+          <div className="min-w-0">
+            <div className="text-xs font-bold leading-snug truncate">
+              <span className={theme === 'light' ? 'text-amber-700' : 'text-[#FACC15]'}>
+                Self Top-Up
+              </span>
+              <span className="mx-1.5 opacity-40" aria-hidden="true">·</span>
+              <span>Reseller ဈေးနှုန်း</span>
+            </div>
+            <div
+              className={`text-[11px] leading-snug truncate ${
+                theme === 'light' ? 'text-slate-600' : 'text-[#94A3B8]'
+              }`}
+            >
+              ကိုယ်တိုင်ဝယ်ယူရန်နှင့် ပြန်လည်ရောင်းချမည့် Reseller များအတွက်ပါ ၂၄ နာရီ ဝယ်ယူနိုင်ပါသည်။
+            </div>
+          </div>
+        </div>
+        <ChevronRight
+          className={`w-4 h-4 shrink-0 ${theme === 'light' ? 'text-slate-400' : 'text-[#64748B]'}`}
+        />
+      </button>
+
       {/* Recent Order · Buy Again Quick Card (only when user has >= 1 real order) */}
       {recentOrders.length > 0 && onQuickReorder && (
         <section className="p-3.5 sm:p-4 rounded-2xl apple-glass-surface border border-yellow-400/25 flex items-center justify-between gap-3">

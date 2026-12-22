@@ -40,6 +40,10 @@ export default defineConfig(({ mode }) => {
       cssMinify: true,
       reportCompressedSize: false,
       rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          admin: path.resolve(__dirname, 'admin.html'),
+        },
         output: {
           // Use opaque chunk names in production so internal module structure is less obvious
           entryFileNames: isProd ? 'assets/hjn-[hash].js' : 'assets/[name]-[hash].js',

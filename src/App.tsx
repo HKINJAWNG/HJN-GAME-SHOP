@@ -33,7 +33,6 @@ import { AccountView } from './components/AccountView';
 import { GuideView } from './components/GuideView';
 import { SupportView } from './components/SupportView';
 import { NotificationsView } from './components/NotificationsView';
-import { AdminView } from './components/AdminView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LuckySpinView } from './components/LuckySpinView';
 import { InviteEarnView } from './components/InviteEarnView';
@@ -193,7 +192,6 @@ export default function App() {
   const [uiFlags, setUiFlags] = useState<UiFlags>(() => loadUiFlags());
 
   const [activeView, setActiveView] = useState<AppView>(() => getInitialAppView());
-  const [adminEntryNonce, setAdminEntryNonce] = useState<number>(0);
   const [selectedGame, setSelectedGame] = useState<GameProduct | null>(null);
   const [reorderPrefill, setReorderPrefill] = useState<ReorderPrefillContext | null>(null);
   const [suggestedTopUp, setSuggestedTopUp] = useState<number | undefined>(undefined);
@@ -504,9 +502,6 @@ export default function App() {
         ...prev,
         lastSeenNotifCount: notifications.length,
       }));
-    }
-    if (view === 'admin') {
-      setAdminEntryNonce((n) => n + 1);
     }
     setSelectedGame(null);
     setReorderPrefill(null);
@@ -850,7 +845,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col text-[#F8FAFC] relative isolate overflow-x-clip">
-      {/* Obsidian Square Grid with Golden Upper-Center Spotlight Backdrop */}
+      {/* Vibrant Blurred Electric Yellow Gradient Backdrop */}
       <div aria-hidden="true" className="hjn-grid-backdrop">
         <div className="hjn-grid-ambient" />
         <div className="hjn-grid-base" />
@@ -1115,21 +1110,6 @@ export default function App() {
                   setSelectedGame(game);
                 }}
                 onSaveGameId={handleSaveGameId}
-              />
-            )}
-
-            {activeView === 'admin' && (
-              <AdminView
-                firebaseUser={firebaseUser}
-                entryNonce={adminEntryNonce}
-                gamesCatalog={gamesCatalog}
-                catalogOverrides={catalogOverrides}
-                paymentProviders={paymentProviders}
-                heroBanners={heroBanners}
-                supportChannels={supportChannels}
-                apkConfig={apkConfig}
-                onBack={() => navigateTo('home')}
-                onToast={showToast}
               />
             )}
           </>

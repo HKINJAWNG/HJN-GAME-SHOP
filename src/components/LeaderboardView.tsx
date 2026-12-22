@@ -149,7 +149,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <div className="text-xs font-bold text-[#F8FAFC] truncate">
                 {top2 ? top2.displayName : '—'}
               </div>
-              <div className="font-mono text-[11px] font-bold text-slate-200 tabular-nums">
+              <div className="font-price text-xs font-extrabold text-slate-200 tabular-nums">
                 {top2 ? `${getSpend(top2).toLocaleString()} Ks` : '—'}
               </div>
             </div>
@@ -165,7 +165,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <div className="text-xs sm:text-sm font-extrabold truncate">
                 {top1 ? top1.displayName : '—'}
               </div>
-              <div className="font-mono text-xs font-extrabold tabular-nums">
+              <div className="font-price text-xs sm:text-sm font-extrabold tabular-nums">
                 {top1 ? `${getSpend(top1).toLocaleString()} Ks` : '—'}
               </div>
             </div>
@@ -178,7 +178,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <div className="text-xs font-bold text-[#F8FAFC] truncate">
                 {top3 ? top3.displayName : '—'}
               </div>
-              <div className="font-mono text-[11px] font-bold text-amber-300 tabular-nums">
+              <div className="font-price text-xs font-extrabold text-amber-300 tabular-nums">
                 {top3 ? `${getSpend(top3).toLocaleString()} Ks` : '—'}
               </div>
             </div>
@@ -206,7 +206,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                         {isMe ? ' (You)' : ''}
                       </span>
                     </div>
-                    <span className="font-mono text-xs font-bold text-[#FACC15] tabular-nums shrink-0">
+                    <span className="font-price text-xs sm:text-sm font-extrabold text-[#FACC15] tabular-nums shrink-0">
                       {getSpend(entry).toLocaleString()} Ks
                     </span>
                   </div>
@@ -225,7 +225,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           </div>
           <div className="text-xs sm:text-sm font-bold text-[#F8FAFC] truncate tabular-nums">
             {myIndex >= 0 ? `#${myIndex + 1}` : 'Unranked'} · {currentName || 'Guest'} ·{' '}
-            <span className="text-[#FACC15] font-mono">{mySpend.toLocaleString()} Ks</span>
+            <span className="text-[#FACC15] font-price font-extrabold tabular-nums">{mySpend.toLocaleString()} Ks</span>
           </div>
         </div>
         <button

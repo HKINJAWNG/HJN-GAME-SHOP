@@ -37,7 +37,10 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 15,
+        },
       },
       firestoreDatabaseId
     );
@@ -124,25 +127,97 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+function isOfflineOrUnavailableError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  const code = (err as { code?: string }).code || '';
+  return (
+    msg.includes('the client is offline') ||
+    msg.includes('backend didn\'t respond') ||
+    code === 'unavailable'
+  );
+}
+
+async function isFirestoreRestReachable(): Promise<boolean> {
+  if (typeof fetch === 'undefined') return false;
+  const projectId = firebaseConfig.projectId;
+  const apiKey = firebaseConfig.apiKey;
+  if (!projectId || !apiKey) return false;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/test/connection?key=${encodeURIComponent(apiKey)}`,
+      { method: 'GET', signal: controller.signal }
+    );
+    // 200 (doc exists) or 404 (doc missing, rules allowed get) both confirm healthy backend & config.
+    return res.status === 200 || res.status === 404;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+let connectionCheckInFlight = false;
+let onlineRetryListenerAttached = false;
+
 export async function testConnection(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof window !== 'undefined' && !onlineRetryListenerAttached) {
+      onlineRetryListenerAttached = true;
+      window.addEventListener(
+        'online',
+        () => {
+          onlineRetryListenerAttached = false;
+          void testConnection();
+        },
+        { once: true }
+      );
+    }
+    return;
+  }
+  if (connectionCheckInFlight) return;
+  connectionCheckInFlight = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (firstError) {
-    if (firstError instanceof Error && firstError.message.includes('the client is offline')) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (isOfflineOrUnavailableError(firstError)) {
+      const restOk = await isFirestoreRestReachable();
+      if (restOk) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
       try {
         await getDocFromServer(doc(db, 'test', 'connection'));
         return;
       } catch (retryError) {
-        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
-          console.error('Please check your Firebase configuration.');
+        if (
+          isOfflineOrUnavailableError(retryError) &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
+          const restOkAfterRetry = await isFirestoreRestReachable();
+          if (!restOkAfterRetry) {
+            console.error('Please check your Firebase configuration.');
+          }
         }
       }
     }
+  } finally {
+    connectionCheckInFlight = false;
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void testConnection();
+  }, 1200);
+} else {
+  void testConnection();
+}
 
 export async function consumeGoogleRedirectResult(): Promise<User | null> {
   try {

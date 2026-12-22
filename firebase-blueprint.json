@@ -124,12 +124,137 @@
           "type": "string",
           "maxLength": 120
         },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "wallet_admin", "order_staff", "price_manager"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "addedByEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": ["uid", "email", "createdAt"]
+    },
+    "AdminAllowlist": {
+      "title": "AdminAllowlist",
+      "description": "Owner-managed individual Gmail allowlist governing staff RBAC role assignment and instant revocation.",
+      "type": "object",
+      "properties": {
+        "emailKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "wallet_admin", "order_staff", "price_manager"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["emailKey", "email", "displayName", "role", "active", "addedByUid", "addedByEmail", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable append-only operational audit record capturing who performed what action from dashboard or Telegram.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["owner", "wallet_admin", "order_staff", "price_manager"]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["topup", "order", "catalog", "announcement", "ticket", "payment", "banner", "support", "app", "promo", "flash_sale", "user", "team", "telegram"]
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "source": {
+          "type": "string",
+          "enum": ["dashboard", "telegram"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "summary", "source", "createdAt"]
     },
     "WalletTopUp": {
       "title": "WalletTopUp",
@@ -1072,7 +1197,15 @@
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminMember" },
-      "description": "Registered admin user UIDs."
+      "description": "Registered admin user UIDs and active RBAC role."
+    },
+    "/adminAllowlist/{emailKey}": {
+      "schema": { "$ref": "#/entities/AdminAllowlist" },
+      "description": "Owner-managed individual Gmail allowlist for Multi-Admin RBAC."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable append-only Admin audit trail (Dashboard + Telegram actions)."
     },
     "/topups/{txId}": {
       "schema": { "$ref": "#/entities/WalletTopUp" },

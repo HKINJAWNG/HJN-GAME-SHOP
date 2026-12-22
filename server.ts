@@ -26,7 +26,37 @@ const CATALOG_ICONS_DIR = path.resolve(DATA_DIR, 'catalog-icons');
 const APKS_DIR = path.resolve(DATA_DIR, 'apks');
 const DB_PATH = path.join(DATA_DIR, 'shop-db.json');
 const ADMIN_COOKIE_NAME = 'hjn_admin_session';
-const ADMIN_EMAIL = (process.env.ADMIN_EMAIL?.trim() || 'hjngameshop@gmail.com').toLowerCase();
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL?.trim() || 'evankumreng1965@gmail.com').toLowerCase();
+const OWNER_ADMIN_EMAILS = new Set(
+  [ADMIN_EMAIL, 'evankumreng1965@gmail.com', 'hjngameshop@gmail.com'].filter(Boolean)
+);
+type ServerAdminRole = 'owner' | 'wallet_admin' | 'order_staff' | 'price_manager';
+interface StoredAdminAllowlistItem {
+  email: string;
+  displayName: string;
+  role: ServerAdminRole;
+  active: boolean;
+  updatedAt: string;
+}
+function isValidServerAdminRole(val: unknown): val is ServerAdminRole {
+  return val === 'owner' || val === 'wallet_admin' || val === 'order_staff' || val === 'price_manager';
+}
+function resolveServerAdminRole(verified: VerifiedFirebaseToken | null): ServerAdminRole | null {
+  if (!verified || !verified.emailVerified || !verified.email) return null;
+  const email = verified.email.trim().toLowerCase();
+  if (OWNER_ADMIN_EMAILS.has(email)) return 'owner';
+  const entry = db.adminAllowlist?.[email];
+  if (entry && entry.active === true && isValidServerAdminRole(entry.role)) {
+    return entry.role;
+  }
+  return null;
+}
+function canRoleAccessKind(role: ServerAdminRole, kind: 'topup' | 'order' | 'support'): boolean {
+  if (role === 'owner') return true;
+  if (role === 'wallet_admin') return kind === 'topup' || kind === 'support';
+  if (role === 'order_staff') return kind === 'order' || kind === 'support';
+  return false;
+}
 
 function loadFirebaseAppletConfig(): { projectId: string } {
   try {
@@ -287,6 +317,7 @@ interface ShopDatabase {
   userPersonalResetCodeHashes?: Record<string, { uid: string; salt: string; hash: string; updatedAt: string }>;
   luckySpinRotation?: Record<string, number>;
   verifiedAdminUids?: Record<string, number>;
+  adminAllowlist?: Record<string, StoredAdminAllowlistItem>;
   catalogOverrides?: Record<string, StoredCatalogOverride>;
   mmkSyncHistory?: MmkSyncChangeLog[];
   promoCodes?: Record<string, StoredPromoCode>;
@@ -511,7 +542,11 @@ function loadDb(): ShopDatabase {
     if (loaded.catalogOverrides) {
       for (const [gid, ov] of Object.entries(loaded.catalogOverrides)) {
         if (ov && Array.isArray(ov.packages)) {
-          const { packages: organizedPkgs, changed } = sanitizeAndOrganizePackages(gid, ov.packages);
+          const { packages: organizedPkgs, changed } = sanitizeAndOrganizePackages(
+            gid,
+            ov.packages,
+            { preserveOrder: true, preserveLabels: true }
+          );
           if (changed) {
             ov.packages = organizedPkgs;
             repairedCatalogIds = true;
@@ -706,25 +741,46 @@ function clearVerifiedAdminUid(uid: string): void {
 
 async function requireVerifiedAdminSession(
   req: Request,
-  res: Response
-): Promise<VerifiedFirebaseToken | null> {
+  res: Response,
+  allowedRoles?: ServerAdminRole[]
+): Promise<(VerifiedFirebaseToken & { adminRole: ServerAdminRole }) | null> {
   const authHeader = req.headers.authorization;
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
   const verified = await verifyFirebaseIdToken(bearerToken);
+  const role = resolveServerAdminRole(verified);
   const cookieToken = parseCookies(req.headers.cookie)[ADMIN_COOKIE_NAME];
   const hasAdminCookie = verifyAdminToken(cookieToken);
   const hasUidSession = verified ? hasActiveVerifiedAdminUid(verified.uid) : false;
 
-  if (
-    !verified ||
-    !verified.emailVerified ||
-    verified.email?.toLowerCase() !== ADMIN_EMAIL ||
-    (!hasAdminCookie && !hasUidSession)
-  ) {
+  if (!verified || !role || (!hasAdminCookie && !hasUidSession)) {
     res.status(403).json({ error: 'Admin ခွင့်ပြုချက်နှင့် Session အတည်ပြုမှု လိုအပ်ပါသည်။' });
     return null;
   }
-  return verified;
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    res.status(403).json({ error: 'သင့် Role ဖြင့် ဤလုပ်ဆောင်ချက်ကို အသုံးပြုခွင့် မရှိပါ။' });
+    return null;
+  }
+  return { ...verified, adminRole: role };
+}
+
+async function requireAdminBearerRole(
+  req: Request,
+  res: Response,
+  allowedRoles?: ServerAdminRole[]
+): Promise<(VerifiedFirebaseToken & { adminRole: ServerAdminRole }) | null> {
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+  const verified = await verifyFirebaseIdToken(bearerToken);
+  const role = resolveServerAdminRole(verified);
+  if (!verified || !role) {
+    res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
+    return null;
+  }
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    res.status(403).json({ error: 'သင့် Role ဖြင့် ဤလုပ်ဆောင်ချက်ကို အသုံးပြုခွင့် မရှိပါ။' });
+    return null;
+  }
+  return { ...verified, adminRole: role };
 }
 
 type OtpDeliveryResult = {
@@ -1280,13 +1336,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/register-user-reset-code', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
 
     const uid = cleanStr(req.body?.uid, 128);
     const targetEmail = cleanStr(req.body?.email, 120).toLowerCase();
@@ -1602,8 +1653,9 @@ async function createServer() {
     let isAuthorized = hasCookie;
     if (!isAuthorized && bearerToken) {
       const verified = await verifyFirebaseIdToken(bearerToken).catch(() => null);
-      if (verified?.emailVerified && verified.email?.toLowerCase() === ADMIN_EMAIL) {
-        isAuthorized = hasActiveVerifiedAdminUid(verified.uid) || true;
+      const role = resolveServerAdminRole(verified);
+      if (verified && (role === 'owner' || role === 'price_manager')) {
+        isAuthorized = true;
       }
     }
     if (!isAuthorized) {
@@ -1625,7 +1677,7 @@ async function createServer() {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
     const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
+    if (!resolveServerAdminRole(verified)) {
       res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
       return;
     }
@@ -1678,13 +1730,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/catalog-overrides', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
 
     const gameId = cleanStr(req.body?.gameId, 60);
     const baseGame = GAME_PRODUCTS.find((g) => g.id === gameId);
@@ -1740,7 +1787,10 @@ async function createServer() {
       return;
     }
 
-    const { packages: uniquePackages } = sanitizeAndOrganizePackages(gameId, packages);
+    const { packages: uniquePackages } = sanitizeAndOrganizePackages(gameId, packages, {
+      preserveOrder: true,
+      preserveLabels: true,
+    });
 
     db.catalogOverrides = db.catalogOverrides ?? {};
     db.catalogOverrides[gameId] = {
@@ -1760,13 +1810,8 @@ async function createServer() {
   });
 
   app.delete('/api/admin/catalog-overrides/:gameId', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
 
     const gameId = cleanStr(req.params.gameId, 60);
     if (db.catalogOverrides && db.catalogOverrides[gameId]) {
@@ -1866,7 +1911,7 @@ async function createServer() {
       const verified = await verifyFirebaseIdToken(bearerToken);
       const hasAdminCookie = verifyAdminToken(parseCookies(req.headers.cookie)[ADMIN_COOKIE_NAME]);
       const isAdminEmail = Boolean(
-        verified && verified.emailVerified && verified.email?.toLowerCase() === ADMIN_EMAIL
+        Boolean(resolveServerAdminRole(verified))
       );
       if (!isAdminEmail && !hasAdminCookie) {
         res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
@@ -2131,6 +2176,110 @@ async function createServer() {
       }
     }
 
+    // Optional server-side multi-game live ID & Server checker adapter (keys stay strictly in process.env)
+    const checkerApiUrlRaw = (process.env.GAME_CHECKER_API_URL || '').trim();
+    const checkerApiKey = (
+      process.env.GAME_CHECKER_API_KEY ||
+      process.env.RAPIDAPI_GAMES_KEY ||
+      ''
+    ).trim();
+    if (checkerApiUrlRaw && checkerApiKey) {
+      try {
+        const parsedChecker = new URL(checkerApiUrlRaw);
+        const isSafeCheckerUrl =
+          parsedChecker.protocol === 'https:' &&
+          !parsedChecker.username &&
+          !parsedChecker.password &&
+          (!parsedChecker.port || parsedChecker.port === '443') &&
+          !isBlockedPrivateHost(parsedChecker.hostname);
+        if (isSafeCheckerUrl) {
+          parsedChecker.searchParams.set('game', gameId);
+          parsedChecker.searchParams.set('id', playerId);
+          if (zoneId) parsedChecker.searchParams.set('zone', zoneId);
+          if (serverRegion) parsedChecker.searchParams.set('server', serverRegion);
+
+          const headers: Record<string, string> = {
+            Accept: 'application/json',
+            Authorization: `Bearer ${checkerApiKey}`,
+            'x-api-key': checkerApiKey,
+          };
+          if (parsedChecker.hostname.toLowerCase().includes('rapidapi.com')) {
+            headers['X-RapidAPI-Key'] = checkerApiKey;
+            headers['X-RapidAPI-Host'] = parsedChecker.hostname;
+          }
+
+          const liveResp = await fetch(parsedChecker.toString(), {
+            headers,
+            signal: AbortSignal.timeout(6000),
+          });
+          if (liveResp.ok) {
+            const payload = (await liveResp.json()) as {
+              found?: boolean;
+              valid?: boolean;
+              success?: boolean;
+              playerName?: string;
+              nickname?: string;
+              username?: string;
+              ign?: string;
+              region?: string;
+              regionLabel?: string;
+              server?: string;
+              error?: string;
+              message?: string;
+              data?: {
+                username?: string;
+                nickname?: string;
+                playerName?: string;
+                ign?: string;
+                region?: string;
+                server?: string;
+              };
+            };
+            const resolvedName = cleanStr(
+              payload.playerName ||
+                payload.nickname ||
+                payload.username ||
+                payload.ign ||
+                payload.data?.playerName ||
+                payload.data?.nickname ||
+                payload.data?.username ||
+                payload.data?.ign,
+              80
+            );
+            const resolvedRegion = cleanStr(
+              payload.regionLabel ||
+                payload.region ||
+                payload.server ||
+                payload.data?.region ||
+                payload.data?.server ||
+                serverRegion,
+              80
+            );
+            if (payload.found === false || payload.valid === false) {
+              res.json({
+                found: false,
+                error:
+                  cleanStr(payload.error || payload.message, 160) ||
+                  'Player ID ရှာမတွေ့ပါ။ ID ကို ပြန်လည်စစ်ဆေးပါ။',
+              });
+              return;
+            }
+            if (resolvedName) {
+              res.json({
+                found: true,
+                playerName: resolvedName,
+                regionLabel: resolvedRegion || serverRegion,
+                source: 'live-api',
+              });
+              return;
+            }
+          }
+        }
+      } catch {
+        // Gracefully fall back to format verification if upstream live checker times out
+      }
+    }
+
     res.json({
       found: true,
       regionLabel: serverRegion,
@@ -2261,12 +2410,14 @@ async function createServer() {
   function syncGameWithScrapedMmkItems(
     gameId: string,
     items: MmkScrapedItem[],
-    slug: string
+    slug: string,
+    options?: { priceOnly?: boolean }
   ): {
     override: StoredCatalogOverride;
     matchedCount: number;
     changes: MmkSyncChangeLog[];
   } | null {
+    const priceOnly = options?.priceOnly !== false;
     const baseGame = GAME_PRODUCTS.find((g) => g.id === gameId);
     if (!baseGame) return null;
 
@@ -2275,7 +2426,10 @@ async function createServer() {
       existingOverride?.packages && existingOverride.packages.length > 0
         ? existingOverride.packages
         : baseGame.packages.map((p) => ({ ...p }));
-    const { packages: sourcePkgs } = sanitizeAndOrganizePackages(gameId, sourcePkgsRaw);
+    const { packages: sourcePkgs } = sanitizeAndOrganizePackages(gameId, sourcePkgsRaw, {
+      preserveOrder: true,
+      preserveLabels: true,
+    });
 
     const changes: MmkSyncChangeLog[] = [];
     let matchedCount = 0;
@@ -2308,6 +2462,14 @@ async function createServer() {
           changedAt: new Date().toISOString(),
         });
       }
+      // Price-only sync: strictly update costMmk & priceMmk; never overwrite Admin icons/images/labels/sections
+      if (priceOnly) {
+        return {
+          ...pkg,
+          costMmk: matched.priceMmk,
+          priceMmk: newHjnPrice,
+        };
+      }
       return {
         ...pkg,
         costMmk: matched.priceMmk,
@@ -2316,60 +2478,66 @@ async function createServer() {
       };
     });
 
-    const usedIds = new Set(updatedPackages.map((p) => p.id));
-    let nextMmkSeq = 1;
-    const allocateMmkId = (): string => {
-      while (usedIds.has(`${gameId}-mmk-${nextMmkSeq}`)) {
+    if (!priceOnly) {
+      const usedIds = new Set(updatedPackages.map((p) => p.id));
+      let nextMmkSeq = 1;
+      const allocateMmkId = (): string => {
+        while (usedIds.has(`${gameId}-mmk-${nextMmkSeq}`)) {
+          nextMmkSeq += 1;
+        }
+        const id = `${gameId}-mmk-${nextMmkSeq}`;
+        usedIds.add(id);
         nextMmkSeq += 1;
-      }
-      const id = `${gameId}-mmk-${nextMmkSeq}`;
-      usedIds.add(id);
-      nextMmkSeq += 1;
-      return id;
-    };
+        return id;
+      };
 
-    // Append genuinely new MMK items with proper section classification & clean label
-    const existingKeys = new Set(updatedPackages.map((p) => canonicalPackageKey(gameId, p.label)));
-    for (let i = 0; i < items.length && updatedPackages.length < 150; i++) {
-      const it = items[i];
-      const key = canonicalPackageKey(gameId, it.title);
-      if (!key || existingKeys.has(key)) continue;
-      existingKeys.add(key);
-      const hjnPrice = calculateHjnPriceFromMmk(it.priceMmk);
-      const cleanLabel = normalizeDisplayLabel(gameId, it.title.slice(0, 80));
-      const cleanSection = classifyPackageSection(
-        gameId,
-        cleanLabel,
-        baseGame.packages[0]?.section || 'Packages'
-      );
-      updatedPackages.push({
-        id: allocateMmkId(),
-        section: cleanSection,
-        label: cleanLabel,
-        subLabel: '24/7 Self-Service Top-Up',
-        priceMmk: hjnPrice,
-        costMmk: it.priceMmk,
-        artType:
-          cleanSection === 'Pass များ' || cleanSection === 'Card များ' || cleanSection === 'Membership'
-            ? 'weekly-pass'
-            : baseGame.packages[baseGame.packages.length - 1]?.artType || 'diamond-small',
-        ...(it.iconUrl ? { iconUrl: it.iconUrl } : {}),
-      });
-      changes.push({
-        gameId,
-        gameTitle: existingOverride?.title || baseGame.title,
-        packageLabel: cleanLabel,
-        oldMmkCost: 0,
-        newMmkCost: it.priceMmk,
-        oldHjnPrice: 0,
-        newHjnPrice: hjnPrice,
-        changedAt: new Date().toISOString(),
-      });
+      // Append genuinely new MMK items only when explicitly requested (priceOnly === false)
+      const existingKeys = new Set(updatedPackages.map((p) => canonicalPackageKey(gameId, p.label)));
+      for (let i = 0; i < items.length && updatedPackages.length < 150; i++) {
+        const it = items[i];
+        const key = canonicalPackageKey(gameId, it.title);
+        if (!key || existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        const hjnPrice = calculateHjnPriceFromMmk(it.priceMmk);
+        const cleanLabel = normalizeDisplayLabel(gameId, it.title.slice(0, 80));
+        const cleanSection = classifyPackageSection(
+          gameId,
+          cleanLabel,
+          baseGame.packages[0]?.section || 'Packages'
+        );
+        updatedPackages.push({
+          id: allocateMmkId(),
+          section: cleanSection,
+          label: cleanLabel,
+          subLabel: '24/7 Self-Service Top-Up',
+          priceMmk: hjnPrice,
+          costMmk: it.priceMmk,
+          artType:
+            cleanSection === 'Pass များ' || cleanSection === 'Card များ' || cleanSection === 'Membership'
+              ? 'weekly-pass'
+              : baseGame.packages[baseGame.packages.length - 1]?.artType || 'diamond-small',
+          ...(it.iconUrl ? { iconUrl: it.iconUrl } : {}),
+        });
+        changes.push({
+          gameId,
+          gameTitle: existingOverride?.title || baseGame.title,
+          packageLabel: cleanLabel,
+          oldMmkCost: 0,
+          newMmkCost: it.priceMmk,
+          oldHjnPrice: 0,
+          newHjnPrice: hjnPrice,
+          changedAt: new Date().toISOString(),
+        });
+      }
     }
 
     const { packages: finalOrganizedPackages } = sanitizeAndOrganizePackages(
       gameId,
-      updatedPackages
+      updatedPackages,
+      {
+        preserveOrder: true,
+        preserveLabels: true,
+      }
     );
 
     const nextOverride: StoredCatalogOverride = {
@@ -2407,13 +2575,8 @@ async function createServer() {
   });
 
   app.get('/api/admin/competitor-mmk', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
 
     const slug = cleanStr(req.query?.slug, 80).toLowerCase() || 'mlbb';
     if (!/^[a-z0-9_-]{1,80}$/.test(slug)) {
@@ -2441,13 +2604,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/mmk/sync-game', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
 
     const gameId = cleanStr(req.body?.gameId, 60);
     const baseGame = GAME_PRODUCTS.find((g) => g.id === gameId);
@@ -2470,7 +2628,8 @@ async function createServer() {
       return;
     }
 
-    const synced = syncGameWithScrapedMmkItems(gameId, scraped.items, slug);
+    const priceOnly = req.body?.priceOnly !== false;
+    const synced = syncGameWithScrapedMmkItems(gameId, scraped.items, slug, { priceOnly });
     if (!synced) {
       res.status(500).json({ error: 'Sync တွက်ချက်မှု မအောင်မြင်ပါ။' });
       return;
@@ -2820,13 +2979,8 @@ async function createServer() {
   }
 
   app.get('/api/admin/supplier/config', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
     res.json({
       ok: true,
       soGameShopUrl: getActiveSoGameShopBaseUrl(),
@@ -2836,13 +2990,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/supplier/config', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
     const rawUrl = cleanStr(req.body?.soGameShopUrl, 240);
     const safeUrl = validateSafeSupplierBaseUrl(rawUrl);
     if (!safeUrl) {
@@ -2864,13 +3013,8 @@ async function createServer() {
   });
 
   app.get('/api/admin/supplier/competitor', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
     const source = req.query?.source === 'sogameshop' ? 'sogameshop' : 'mmk';
     const slug = cleanStr(req.query?.slug, 80).toLowerCase() || 'mlbb';
     const force = req.query?.force === '1' || req.query?.force === 'true';
@@ -2915,13 +3059,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/supplier/sync-game', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'price_manager']);
+    if (!verified) return;
 
     const source = req.body?.source === 'sogameshop' ? 'sogameshop' : 'mmk';
     const gameId = cleanStr(req.body?.gameId, 60);
@@ -2945,7 +3084,8 @@ async function createServer() {
       return;
     }
 
-    const synced = syncGameWithScrapedMmkItems(gameId, scraped.items, slug);
+    const priceOnly = req.body?.priceOnly !== false;
+    const synced = syncGameWithScrapedMmkItems(gameId, scraped.items, slug, { priceOnly });
     if (!synced) {
       res.status(500).json({ error: 'Sync တွက်ချက်မှု မအောင်မြင်ပါ။' });
       return;
@@ -2964,7 +3104,7 @@ async function createServer() {
     });
   });
 
-  // Polite background scheduler (every 15 mins refreshes top priority MMK-linked games sequentially)
+  // Polite background scheduler (every 15 mins refreshes top priority MMK-linked games sequentially — price only)
   let bgSyncCursor = 0;
   const bgSyncTimer = setInterval(() => {
     const syncEligible = GAME_PRODUCTS.filter((g) => g.autoSyncMmk && g.mmkSlug);
@@ -2974,7 +3114,7 @@ async function createServer() {
     if (!target?.mmkSlug) return;
     void scrapeMmkShopSlug(target.mmkSlug, true).then((res) => {
       if (res.ok && res.items.length > 0) {
-        syncGameWithScrapedMmkItems(target.id, res.items, target.mmkSlug!);
+        syncGameWithScrapedMmkItems(target.id, res.items, target.mmkSlug!, { priceOnly: true });
       }
     });
   }, 15 * 60 * 1000);
@@ -4424,13 +4564,8 @@ async function createServer() {
   });
 
   app.get('/api/admin/telegram/status', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'wallet_admin', 'order_staff']);
+    if (!verified) return;
 
     const bots = {} as Record<
       TelegramBotKey,
@@ -4480,35 +4615,28 @@ async function createServer() {
   });
 
   app.get('/api/admin/telegram/pending-actions', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'wallet_admin', 'order_staff']);
+    if (!verified) return;
     res.json({
       ok: true,
-      actions: pendingTelegramActions.slice(0, 50).map((a) => ({
-        actionId: a.actionId,
-        botKey: a.botKey,
-        kind: a.kind,
-        refId: a.refId,
-        targetStatus: a.targetStatus,
-        requestedBy: a.requestedBy,
-        createdAt: a.createdAt,
-      })),
+      actions: pendingTelegramActions
+        .filter((a) => canRoleAccessKind(verified.adminRole, a.kind))
+        .slice(0, 50)
+        .map((a) => ({
+          actionId: a.actionId,
+          botKey: a.botKey,
+          kind: a.kind,
+          refId: a.refId,
+          targetStatus: a.targetStatus,
+          requestedBy: a.requestedBy,
+          createdAt: a.createdAt,
+        })),
     });
   });
 
   app.post('/api/admin/telegram/pending-actions/ack', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner', 'wallet_admin', 'order_staff']);
+    if (!verified) return;
     const actionId = cleanStr(req.body?.actionId, 80);
     const success = req.body?.success === true;
     const note = cleanStr(req.body?.note, 180);
@@ -4516,6 +4644,11 @@ async function createServer() {
     const idx = pendingTelegramActions.findIndex((a) => a.actionId === actionId);
     if (idx === -1) {
       res.json({ ok: true, removed: false });
+      return;
+    }
+    const candidate = pendingTelegramActions[idx];
+    if (!canRoleAccessKind(verified.adminRole, candidate.kind)) {
+      res.status(403).json({ error: 'သင့် Role ဖြင့် ဤ Telegram action ကို အတည်ပြုခွင့် မရှိပါ။' });
       return;
     }
     const [action] = pendingTelegramActions.splice(idx, 1);
@@ -4537,13 +4670,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/telegram/setup-webhook', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
     const botKey: TelegramBotKey = isTelegramBotKey(req.body?.botKey) ? req.body.botKey : 'wallet';
     const def = TELEGRAM_BOT_DEFS[botKey];
     const { token: botToken } = getBotCredentials(botKey);
@@ -4572,13 +4700,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/telegram/test', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
     const botKey: TelegramBotKey = isTelegramBotKey(req.body?.botKey) ? req.body.botKey : 'game';
 
     const card = buildOrderTelegramCard({
@@ -4622,13 +4745,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/telegram/test-topup', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
 
     const card = buildTopUpTelegramCard({
       refId: `TX-TEST-${crypto.randomInt(1000, 9999)}`,
@@ -4662,13 +4780,8 @@ async function createServer() {
   });
 
   app.post('/api/admin/telegram/test-support', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Admin ခွင့်ပြုချက် လိုအပ်ပါသည်။' });
-      return;
-    }
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
 
     const card = buildSupportTelegramCard({
       refId: `SUP-TEST-${crypto.randomInt(100, 999)}`,
@@ -4978,9 +5091,10 @@ async function createServer() {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
     const verified = await verifyFirebaseIdToken(bearerToken);
-    if (!verified || !verified.emailVerified || verified.email?.toLowerCase() !== ADMIN_EMAIL) {
+    const role = resolveServerAdminRole(verified);
+    if (!verified || !role) {
       res.status(403).json({
-        error: 'Admin ခွင့်ပြုချက်ရှိသော Google Account မဟုတ်ပါ။ သတ်မှတ်ထားသော Admin Google Account ဖြင့်သာ ဝင်ရောက်ပါ။',
+        error: 'Admin ခွင့်ပြုချက်ရှိသော Google Account မဟုတ်ပါ။ Owner ခွင့်ပြုထားသော Gmail Allowlist အကောင့်ဖြင့်သာ ဝင်ရောက်ပါ။',
       });
       return;
     }
@@ -4991,22 +5105,57 @@ async function createServer() {
     res.json({
       ok: true,
       isAdmin: true,
+      role,
       token: sessionToken,
       message: 'Admin Account အတည်ပြုပြီးပါပြီ',
     });
+  });
+
+  // Owner-only server-side allowlist mirror (syncs from Firestore /adminAllowlist)
+  app.get('/api/admin/team/allowlist', async (req, res) => {
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
+    res.json({
+      ok: true,
+      owners: Array.from(OWNER_ADMIN_EMAILS),
+      entries: Object.values(db.adminAllowlist ?? {}),
+    });
+  });
+
+  app.post('/api/admin/team/sync-allowlist', async (req, res) => {
+    const verified = await requireAdminBearerRole(req, res, ['owner']);
+    if (!verified) return;
+    const rawEntries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    const nextMap: Record<string, StoredAdminAllowlistItem> = {};
+    for (const raw of rawEntries.slice(0, 100)) {
+      const email = cleanStr(raw?.email, 120).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) continue;
+      if (OWNER_ADMIN_EMAILS.has(email)) continue;
+      const role = isValidServerAdminRole(raw?.role) ? raw.role : 'order_staff';
+      nextMap[email] = {
+        email,
+        displayName: cleanStr(raw?.displayName, 80) || email.split('@')[0],
+        role,
+        active: raw?.active === true,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    db.adminAllowlist = nextMap;
+    saveDb(db);
+    res.json({ ok: true, count: Object.keys(nextMap).length });
   });
 
   app.post('/api/admin/verify-identity', async (req, res) => {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
     const verified = await verifyFirebaseIdToken(bearerToken);
-    const isAdminUser = Boolean(
-      verified && verified.emailVerified && verified.email?.toLowerCase() === ADMIN_EMAIL
-    );
+    const role = resolveServerAdminRole(verified);
+    const isAdminUser = Boolean(role);
     const hasAdminCookie = verifyAdminToken(extractAdminToken(req));
     const hasUidSession = verified ? hasActiveVerifiedAdminUid(verified.uid) : false;
     res.json({
       isAdmin: isAdminUser,
+      role: role ?? undefined,
       hasActiveSession: isAdminUser && (hasAdminCookie || hasUidSession),
     });
   });
@@ -5015,12 +5164,14 @@ async function createServer() {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
     const verified = await verifyFirebaseIdToken(bearerToken);
-    const isAdminUser = Boolean(
-      verified && verified.emailVerified && verified.email?.toLowerCase() === ADMIN_EMAIL
-    );
+    const role = resolveServerAdminRole(verified);
+    const isAdminUser = Boolean(role);
     const hasAdminCookie = verifyAdminToken(extractAdminToken(req));
     const hasUidSession = verified ? hasActiveVerifiedAdminUid(verified.uid) : false;
-    res.json({ authenticated: isAdminUser && (hasAdminCookie || hasUidSession) });
+    res.json({
+      authenticated: isAdminUser && (hasAdminCookie || hasUidSession),
+      role: role ?? undefined,
+    });
   });
 
   // --- ADMIN PASSCODE LOCK & 6-DIGIT EMAIL RESET ---
@@ -5199,20 +5350,61 @@ async function createServer() {
     res.json({ ok: true });
   });
 
-  // Dev Vite middleware or Production static serving
+  const isAdminHost = (req: Request): boolean => {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+    return host.startsWith('admin.');
+  };
+  const isAdminPagePath = (p: string): boolean =>
+    p === '/admin' || p === '/admin/' || p === '/admin.html' || p.startsWith('/admin/');
+
+  // Dev Vite middleware or Production static serving (two isolated entry points: index.html vs admin.html)
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/') || req.path.startsWith('/src/') || req.path.startsWith('/@')) {
+        next();
+        return;
+      }
+      if (isAdminPagePath(req.path) || (isAdminHost(req) && req.path === '/')) {
+        try {
+          const rawHtml = fs.readFileSync(path.resolve(__dirname, 'admin.html'), 'utf-8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-Robots-Tag': 'noindex, nofollow, noarchive',
+              'Cache-Control': 'no-store',
+            })
+            .send(transformed);
+          return;
+        } catch (err) {
+          next(err);
+          return;
+        }
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { index: false }));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) {
         next();
+        return;
+      }
+      if (isAdminPagePath(req.path) || isAdminHost(req)) {
+        res
+          .set({
+            'X-Robots-Tag': 'noindex, nofollow, noarchive',
+            'Cache-Control': 'no-store',
+          })
+          .sendFile(path.join(distDir, 'admin.html'));
         return;
       }
       res.sendFile(path.join(distDir, 'index.html'));

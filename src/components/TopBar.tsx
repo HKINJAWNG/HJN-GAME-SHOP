@@ -12,7 +12,6 @@ export type AppView =
   | 'guide'
   | 'support'
   | 'notifications'
-  | 'admin'
   | 'leaderboard'
   | 'lucky-spin'
   | 'invite'
@@ -96,14 +95,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('wallet')}
-            className="apple-press inline-flex items-center gap-1 sm:gap-2 pl-2 sm:pl-3 pr-1 sm:pr-1.5 py-1 rounded-full apple-glass-panel border border-yellow-400/35 hover:border-[#FACC15] transition-colors cursor-pointer whitespace-nowrap shrink-0 max-w-[116px] sm:max-w-none"
+            className="apple-press inline-flex items-center gap-1 sm:gap-2 pl-2 sm:pl-3 pr-1 sm:pr-1.5 py-1 rounded-full apple-glass-panel border border-yellow-400/35 hover:border-[#FACC15] transition-colors cursor-pointer whitespace-nowrap shrink-0 max-w-[132px] sm:max-w-none"
           >
             <Wallet className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
-            <span className="font-mono text-xs font-bold text-[#F8FAFC] tabular-nums truncate">
+            <span className="font-price text-[13px] font-extrabold text-[#F8FAFC] tabular-nums tracking-[-0.02em] truncate">
               {isRegistered ? (
                 <>
                   {walletBalance.toLocaleString()}{' '}
-                  <span className="text-[#94A3B8] font-medium hidden sm:inline">MMK</span>
+                  <span className="text-[#94A3B8] text-[11px] font-semibold hidden sm:inline">MMK</span>
                 </>
               ) : (
                 'Register'

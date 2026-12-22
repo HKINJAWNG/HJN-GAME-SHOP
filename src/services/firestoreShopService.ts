@@ -28,6 +28,7 @@ import {
   storage,
 } from '../firebase';
 import { sanitizeAndOrganizePackages } from '../utils/catalogOrganizer';
+import type { AdminRole } from '../types/adminRbac';
 import {
   AndroidApkConfig,
   AppNotificationMessage,
@@ -1594,7 +1595,9 @@ function buildAdminDashboard(params: {
   };
 }
 
-export async function fetchAdminDashboardFromFirestore(): Promise<FirestoreAdminDashboard> {
+export async function fetchAdminDashboardFromFirestore(
+  role: AdminRole = 'owner'
+): Promise<FirestoreAdminDashboard> {
   const fetchCollectionOrdered = async (
     collectionName: string,
     maxRows: number
@@ -1610,28 +1613,37 @@ export async function fetchAdminDashboardFromFirestore(): Promise<FirestoreAdmin
     }
   };
 
+  const allowTx = role === 'owner' || role === 'wallet_admin';
+  const allowOrders = role === 'owner' || role === 'order_staff';
+  const allowUsers = role === 'owner';
+  const allowTickets = role === 'owner' || role === 'wallet_admin' || role === 'order_staff';
+  const allowAnnouncements = role === 'owner' || role === 'price_manager';
+
   const [txSnap, ordSnap, usrSnap, tktSnap, annSnap] = await Promise.all([
-    fetchCollectionOrdered('topups', 150),
-    fetchCollectionOrdered('orders', 150),
-    fetchCollectionOrdered('users', 200),
-    fetchCollectionOrdered('tickets', 100),
-    getDocs(query(collection(db, 'announcements'), limit(40))).catch((err) =>
-      handleFirestoreError(err, OperationType.LIST, 'announcements')
-    ),
+    allowTx ? fetchCollectionOrdered('topups', 150) : Promise.resolve(null),
+    allowOrders ? fetchCollectionOrdered('orders', 150) : Promise.resolve(null),
+    allowUsers ? fetchCollectionOrdered('users', 200) : Promise.resolve(null),
+    allowTickets ? fetchCollectionOrdered('tickets', 100) : Promise.resolve(null),
+    allowAnnouncements
+      ? getDocs(query(collection(db, 'announcements'), limit(40))).catch((err) =>
+          handleFirestoreError(err, OperationType.LIST, 'announcements')
+        )
+      : Promise.resolve(null),
   ]);
 
   return buildAdminDashboard({
-    transactions: mapAdminTopUpDocs(txSnap.docs),
-    orders: mapAdminOrderDocs(ordSnap.docs),
-    users: mapAdminUserDocs(usrSnap.docs),
-    tickets: mapAdminTicketDocs(tktSnap.docs),
-    announcements: mapAdminAnnouncementDocs(annSnap.docs),
+    transactions: txSnap ? mapAdminTopUpDocs(txSnap.docs) : [],
+    orders: ordSnap ? mapAdminOrderDocs(ordSnap.docs) : [],
+    users: usrSnap ? mapAdminUserDocs(usrSnap.docs) : [],
+    tickets: tktSnap ? mapAdminTicketDocs(tktSnap.docs) : [],
+    announcements: annSnap ? mapAdminAnnouncementDocs(annSnap.docs) : [],
   });
 }
 
 export function subscribeAdminDashboard(
   onUpdate: (dashboard: FirestoreAdminDashboard) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  role: AdminRole = 'owner'
 ): Unsubscribe {
   const state: {
     transactions: (WalletTransaction & { uid: string })[];
@@ -1648,58 +1660,84 @@ export function subscribeAdminDashboard(
   };
 
   const emit = () => onUpdate(buildAdminDashboard(state));
+  const unsubs: Unsubscribe[] = [];
 
-  const unsubTx = onSnapshot(
-    query(collection(db, 'topups'), orderBy('createdAt', 'desc'), limit(150)),
-    (snap) => {
-      state.transactions = mapAdminTopUpDocs(snap.docs);
-      emit();
-    },
-    (err) => onError?.(err)
-  );
+  const allowTx = role === 'owner' || role === 'wallet_admin';
+  const allowOrders = role === 'owner' || role === 'order_staff';
+  const allowUsers = role === 'owner';
+  const allowTickets = role === 'owner' || role === 'wallet_admin' || role === 'order_staff';
+  const allowAnnouncements = role === 'owner' || role === 'price_manager';
 
-  const unsubOrders = onSnapshot(
-    query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(150)),
-    (snap) => {
-      state.orders = mapAdminOrderDocs(snap.docs);
-      emit();
-    },
-    (err) => onError?.(err)
-  );
+  if (allowTx) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'topups'), orderBy('createdAt', 'desc'), limit(150)),
+        (snap) => {
+          state.transactions = mapAdminTopUpDocs(snap.docs);
+          emit();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
 
-  const unsubUsers = onSnapshot(
-    query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(200)),
-    (snap) => {
-      state.users = mapAdminUserDocs(snap.docs);
-      emit();
-    },
-    (err) => onError?.(err)
-  );
+  if (allowOrders) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(150)),
+        (snap) => {
+          state.orders = mapAdminOrderDocs(snap.docs);
+          emit();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
 
-  const unsubTickets = onSnapshot(
-    query(collection(db, 'tickets'), orderBy('createdAt', 'desc'), limit(100)),
-    (snap) => {
-      state.tickets = mapAdminTicketDocs(snap.docs);
-      emit();
-    },
-    (err) => onError?.(err)
-  );
+  if (allowUsers) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(200)),
+        (snap) => {
+          state.users = mapAdminUserDocs(snap.docs);
+          emit();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
 
-  const unsubAnnouncements = onSnapshot(
-    query(collection(db, 'announcements'), limit(40)),
-    (snap) => {
-      state.announcements = mapAdminAnnouncementDocs(snap.docs);
-      emit();
-    },
-    (err) => onError?.(err)
-  );
+  if (allowTickets) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'tickets'), orderBy('createdAt', 'desc'), limit(100)),
+        (snap) => {
+          state.tickets = mapAdminTicketDocs(snap.docs);
+          emit();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
+
+  if (allowAnnouncements) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'announcements'), limit(40)),
+        (snap) => {
+          state.announcements = mapAdminAnnouncementDocs(snap.docs);
+          emit();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
+
+  // Emit an initial snapshot immediately so roles with empty subsets still settle loading state
+  emit();
 
   return () => {
-    unsubTx();
-    unsubOrders();
-    unsubUsers();
-    unsubTickets();
-    unsubAnnouncements();
+    unsubs.forEach((fn) => fn());
   };
 }
 
@@ -2268,7 +2306,10 @@ export function subscribeCatalogOverrides(
             ? { mmkSlug: data.mmkSlug }
             : {}),
           ...(typeof data.autoSyncMmk === 'boolean' ? { autoSyncMmk: data.autoSyncMmk } : {}),
-          packages: sanitizeAndOrganizePackages(gameId, packages).packages,
+          packages: sanitizeAndOrganizePackages(gameId, packages, {
+            preserveOrder: true,
+            preserveLabels: true,
+          }).packages,
           updatedAt: toIsoString(data.updatedAt),
         };
       });
@@ -2322,7 +2363,8 @@ export async function saveCatalogOverrideInFirestore(
         ...(p.iconUrl?.trim() ? { iconUrl: p.iconUrl.trim().slice(0, 400) } : {}),
         ...(p.tag?.trim() ? { tag: p.tag.trim().slice(0, 24) } : {}),
       };
-    })
+    }),
+    { preserveOrder: true, preserveLabels: true }
   ).packages;
 
   const payload: Record<string, unknown> = {
@@ -2399,7 +2441,10 @@ export function mergeGamesCatalog(
       autoSyncMmk: ov.autoSyncMmk !== undefined ? ov.autoSyncMmk : game.autoSyncMmk,
       packages:
         ov.packages && ov.packages.length > 0
-          ? sanitizeAndOrganizePackages(game.id, ov.packages).packages
+          ? sanitizeAndOrganizePackages(game.id, ov.packages, {
+              preserveOrder: true,
+              preserveLabels: true,
+            }).packages
           : game.packages,
     };
   });

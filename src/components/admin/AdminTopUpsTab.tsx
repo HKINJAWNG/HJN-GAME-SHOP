@@ -159,7 +159,7 @@ export const AdminTopUpsTab: React.FC<AdminTopUpsTabProps> = ({
                 </div>
 
                 <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                  <div className="font-mono text-sm sm:text-base font-extrabold text-[#FACC15] tabular-nums">
+                  <div className="font-price text-base font-extrabold text-[#FACC15] tabular-nums">
                     +{tx.amountMmk.toLocaleString()} Ks
                   </div>
 
@@ -168,14 +168,15 @@ export const AdminTopUpsTab: React.FC<AdminTopUpsTabProps> = ({
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
+                          inputMode="numeric"
                           min={100}
-                          step={100}
+                          step={1}
                           value={customAmountVal}
                           aria-label="Approved amount MMK"
                           onChange={(e) => onChangeApproveAmount(tx.id, e.target.value)}
-                          className="w-24 px-2.5 py-1.5 rounded-xl bg-black/50 border border-yellow-400/35 focus:border-[#FACC15] text-xs font-mono font-bold text-[#FACC15] tabular-nums focus:outline-none"
+                          className="w-24 px-2.5 py-1.5 rounded-xl bg-black/50 border border-yellow-400/35 focus:border-[#FACC15] text-xs font-price font-extrabold text-[#FACC15] tabular-nums focus:outline-none"
                         />
-                        <span className="text-[10px] font-mono text-[#94A3B8]">Ks</span>
+                        <span className="text-[10px] font-price font-bold text-[#94A3B8]">Ks</span>
                       </div>
                       <button
                         type="button"
