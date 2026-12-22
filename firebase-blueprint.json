@@ -1,0 +1,1170 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public gamer profile and authoritative wallet balance for an authenticated HJN GAME SHOP customer.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "walletBalance": {
+          "type": "number"
+        },
+        "points": {
+          "type": "number"
+        },
+        "totalSpentMmk": {
+          "type": "number"
+        },
+        "lastOrderId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastRedeemId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checkInStreak": {
+          "type": "number"
+        },
+        "lastCheckInDayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "lastCheckInId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "spinTickets": {
+          "type": "number"
+        },
+        "lastLuckySpinDayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "lastLuckySpinId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "accountId", "name", "walletBalance", "points", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing customer contact email and phone/Telegram handle.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phoneOrHandle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "passwordResetCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "phoneOrHandle", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Admin role assignment document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "WalletTopUp": {
+      "title": "WalletTopUp",
+      "description": "Wallet top-up request with bank details and optional receipt thumbnail awaiting Admin approval.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["topup"]
+        },
+        "method": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "amountMmk": {
+          "type": "number"
+        },
+        "originalAmountMmk": {
+          "type": "number"
+        },
+        "referenceCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "receiptName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "receiptPreviewUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Processing", "Completed", "Rejected", "Cancelled"]
+        },
+        "rejectReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "accountId",
+        "userName",
+        "type",
+        "method",
+        "amountMmk",
+        "referenceCode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameOrder": {
+      "title": "GameOrder",
+      "description": "Completed, processing, or cancelled game item order paid via Wallet balance.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "gameId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "gameTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "packageLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "priceMmk": {
+          "type": "number"
+        },
+        "originalPriceMmk": {
+          "type": "number"
+        },
+        "discountMmk": {
+          "type": "number"
+        },
+        "promoCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "voucherId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voucherCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "flashSaleId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "costMmk": {
+          "type": "number"
+        },
+        "playerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "playerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "serverRegion": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Delivered", "Processing", "Cancelled"]
+        },
+        "cancelReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "accountId",
+        "userName",
+        "gameId",
+        "gameTitle",
+        "packageLabel",
+        "quantity",
+        "priceMmk",
+        "playerId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Account notification message for wallet review and order completion updates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["wallet_pending", "wallet_approved", "order_processing", "order_completed", "points_redeemed", "ticket_replied", "daily_checkin", "lucky_spin"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "metaText": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "relatedTxId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "kind", "text", "createdAt"]
+    },
+    "ShopAnnouncement": {
+      "title": "ShopAnnouncement",
+      "description": "Public game news, promotion, and price adjustment notices published by Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["news", "price_up", "price_down", "promotion"]
+        },
+        "typeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "dateLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "type", "typeLabel", "title", "body", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer 24/7 support ticket linked to an optional order ID.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "contactInfo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Replied", "Resolved"]
+        },
+        "adminReply": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "repliedByEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "orderId", "category", "contactInfo", "message", "status", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public top spender ranking entry containing displayName and aggregate MMK totals without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "weeklySpendMmk": {
+          "type": "number"
+        },
+        "monthlySpendMmk": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "weeklySpendMmk", "monthlySpendMmk", "updatedAt"]
+    },
+    "InviteCodeMapping": {
+      "title": "InviteCodeMapping",
+      "description": "Public lookup record mapping an invite code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "uid", "displayName", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Invited friend tracking record linking referrer and invited friend milestones.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Registered", "In Progress", "Qualified"]
+        },
+        "totalPurchaseMmk": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "referrerCode", "referrerUid", "friendUid", "friendName", "status", "totalPurchaseMmk", "createdAt", "updatedAt"]
+    },
+    "CatalogOverride": {
+      "title": "CatalogOverride",
+      "description": "Admin-managed overrides for game title, cover/icon URL, and item packages (icon, name, price).",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "bannerSubtitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "categoryLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "mmkSlug": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "autoSyncMmk": {
+          "type": "boolean"
+        },
+        "packages": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["gameId", "title", "packages", "createdAt", "updatedAt"]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Admin-managed deposit account details and real-time availability toggle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 40 },
+        "shortCode": { "type": "string", "maxLength": 16 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "accountName": { "type": "string", "maxLength": 80 },
+        "accountNumber": { "type": "string", "maxLength": 40 },
+        "etaText": { "type": "string", "maxLength": 200 },
+        "available": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "shortCode", "logoUrl", "accountName", "accountNumber", "etaText", "available", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "HeroBanner": {
+      "title": "HeroBanner",
+      "description": "Admin-managed home carousel promotional banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kicker": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "ctaLabel": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "targetView": { "type": "string", "enum": ["games", "wallet", "platforms", "home"] },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kicker", "title", "subtitle", "ctaLabel", "imageUrl", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "SupportChannel": {
+      "title": "SupportChannel",
+      "description": "Admin-managed customer support contact channels shown in Support and Account views.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "maxLength": 500 },
+        "availability": { "type": "string", "maxLength": 140 },
+        "iconType": { "type": "string", "enum": ["telegram", "channel", "viber", "phone", "facebook", "messenger", "website"] },
+        "actionText": { "type": "string", "maxLength": 32 },
+        "visible": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "handle", "availability", "iconType", "visible", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Admin-managed Android APK download distribution metadata and iOS/web domain settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "apkUrl": { "type": "string", "maxLength": 1000 },
+        "versionName": { "type": "string", "maxLength": 40 },
+        "releaseNote": { "type": "string", "maxLength": 300 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "fileSizeMb": { "type": "number" },
+        "iosDomain": { "type": "string", "maxLength": 120 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "apkUrl", "versionName", "iosDomain", "createdAt", "updatedAt"]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Admin-managed promotional discount codes validated atomically during order checkout.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "discountType": {
+          "type": "string",
+          "enum": ["fixed_mmk", "percent"]
+        },
+        "discountValue": {
+          "type": "number"
+        },
+        "minOrderMmk": {
+          "type": "number"
+        },
+        "maxUses": {
+          "type": "number"
+        },
+        "usedCount": {
+          "type": "number"
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "discountType", "discountValue", "minOrderMmk", "maxUses", "usedCount", "active", "createdAt", "updatedAt"]
+    },
+    "PointRedemption": {
+      "title": "PointRedemption",
+      "description": "Transactional record of loyalty points converted into Wallet MMK balance.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pointsSpent": {
+          "type": "number"
+        },
+        "walletAddedMmk": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "pointsSpent", "walletAddedMmk", "createdAt"]
+    },
+    "DailyCheckIn": {
+      "title": "DailyCheckIn",
+      "description": "Immutable daily streak check-in claim record keyed by YYYY-MM-DD (MMT).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "streakDay": {
+          "type": "number"
+        },
+        "pointsAwarded": {
+          "type": "number"
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "dayKey", "streakDay", "pointsAwarded", "claimedAt"]
+    },
+    "LuckySpin": {
+      "title": "LuckySpin",
+      "description": "Immutable Lucky Spin wheel roll receipt keyed by spinId under a user profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "spinId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["daily", "ticket"]
+        },
+        "prizeId": {
+          "type": "string",
+          "enum": ["mmk_10", "mmk_50", "mmk_100", "mmk_300", "mmk_500", "mmk_1000", "mmk_5000", "ticket_3", "discount_500"]
+        },
+        "prizeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "prizeType": {
+          "type": "string",
+          "enum": ["points", "wallet_mmk", "ticket", "voucher"]
+        },
+        "prizeAmount": {
+          "type": "number"
+        },
+        "spunAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "spinId", "dayKey", "mode", "prizeId", "prizeLabel", "prizeType", "prizeAmount", "spunAt"]
+    },
+    "FlashSale": {
+      "title": "FlashSale",
+      "description": "Limited-time flash deal with capped stock atomically decremented on purchase.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "packageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "packageLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "originalPriceMmk": {
+          "type": "number"
+        },
+        "salePriceMmk": {
+          "type": "number"
+        },
+        "totalStock": {
+          "type": "number"
+        },
+        "claimedCount": {
+          "type": "number"
+        },
+        "startsAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "endsAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "gameId", "packageId", "packageLabel", "originalPriceMmk", "salePriceMmk", "totalStock", "claimedCount", "startsAt", "endsAt", "active", "createdAt", "updatedAt"]
+    },
+    "TopUpRef": {
+      "title": "TopUpRef",
+      "description": "Lock record preventing duplicate payment reference codes across pending/completed wallet top-ups.",
+      "type": "object",
+      "properties": {
+        "refKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "referenceCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "txId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Released"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["refKey", "method", "referenceCode", "txId", "uid", "status", "createdAt", "updatedAt"]
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "Single-use checkout discount voucher issued atomically by Lucky Spin, VIP perks, or Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "discountMmk": { "type": "number" },
+        "minOrderMmk": { "type": "number" },
+        "source": { "type": "string", "enum": ["lucky_spin", "vip", "admin"] },
+        "spinId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Active", "Used"] },
+        "usedOrderId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "code", "discountMmk", "minOrderMmk", "source", "status", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "LuckySpinFeed": {
+      "title": "LuckySpinFeed",
+      "description": "Public anonymized Lucky Spin winner ticker item containing no PII.",
+      "type": "object",
+      "properties": {
+        "spinId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "maskedName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "prizeId": { "type": "string", "enum": ["mmk_10", "mmk_50", "mmk_100", "mmk_300", "mmk_500", "mmk_1000", "mmk_5000", "ticket_3", "discount_500"] },
+        "prizeLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "prizeType": { "type": "string", "enum": ["wallet_mmk", "ticket", "voucher", "points"] },
+        "prizeAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["spinId", "maskedName", "prizeId", "prizeLabel", "prizeType", "prizeAmount", "createdAt"]
+    },
+    "SheetSyncConfig": {
+      "title": "SheetSyncConfig",
+      "description": "Admin-only Google Sheets daily auto-record metadata (strictly no OAuth tokens or secrets).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "spreadsheetId": { "type": "string", "minLength": 10, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "spreadsheetTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "spreadsheetUrl": { "type": "string", "maxLength": 300, "pattern": "^https://docs\\.google\\.com/spreadsheets/.*" },
+        "autoSyncEnabled": { "type": "boolean" },
+        "lastSyncedAt": { "type": "string", "maxLength": 40 },
+        "lastSyncedDateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "lastOrdersCount": { "type": "number" },
+        "lastTopUpsCount": { "type": "number" },
+        "lastUsersCount": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "spreadsheetId", "spreadsheetTitle", "autoSyncEnabled", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Cross-browser durable compressed image asset (banners, game/social icons, payment logos).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "folder": { "type": "string", "enum": ["catalog-icons", "banners", "payment-logos"] },
+        "mimeType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/jpg", "image/webp"] },
+        "dataUrl": { "type": "string", "maxLength": 450000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "folder", "mimeType", "dataUrl", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public gamer profile and wallet balance keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private PII contact document isolated per user."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Registered admin user UIDs."
+    },
+    "/topups/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTopUp" },
+      "description": "Wallet top-up requests submitted by users and reviewed by Admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/GameOrder" },
+      "description": "Game item orders paid atomically from user walletBalance."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Per-user activity and approval notification messages."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/ShopAnnouncement" },
+      "description": "Public store announcements and price updates managed by Admins."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets submitted by authenticated users."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public weekly and monthly spend leaderboard without PII."
+    },
+    "/inviteCodes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCodeMapping" },
+      "description": "Direct invite code lookup mapping."
+    },
+    "/referrals/{refId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Friend invite referral status and milestone tracking."
+    },
+    "/catalogOverrides/{gameId}": {
+      "schema": { "$ref": "#/entities/CatalogOverride" },
+      "description": "Admin-managed game icon, name, and item package prices."
+    },
+    "/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Admin-managed payment accounts and availability toggles."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/HeroBanner" },
+      "description": "Admin-managed home carousel banners."
+    },
+    "/supportChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/SupportChannel" },
+      "description": "Admin-managed customer support contacts (Add/Edit/Delete/Toggle)."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Admin-managed Android APK download link, version, and web domain settings."
+    },
+    "/promo_codes/{code}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Promotional discount codes created by Admin and redeemed atomically with orders."
+    },
+    "/pointRedemptions/{redeemId}": {
+      "schema": { "$ref": "#/entities/PointRedemption" },
+      "description": "Immutable loyalty points to wallet MMK redemption history."
+    },
+    "/users/{userId}/checkins/{dayKey}": {
+      "schema": { "$ref": "#/entities/DailyCheckIn" },
+      "description": "Per-day immutable daily check-in claims keyed by YYYY-MM-DD."
+    },
+    "/luckySpins/{spinId}": {
+      "schema": { "$ref": "#/entities/LuckySpin" },
+      "description": "Top-level immutable Lucky Spin wheel roll history records paired atomically with /users/{uid}."
+    },
+    "/flash_sales/{saleId}": {
+      "schema": { "$ref": "#/entities/FlashSale" },
+      "description": "Limited-time flash deals managed by Admin and claimed atomically on checkout."
+    },
+    "/topup_refs/{refKey}": {
+      "schema": { "$ref": "#/entities/TopUpRef" },
+      "description": "Normalized payment reference lock records blocking duplicate top-up submissions."
+    },
+    "/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/Voucher" },
+      "description": "Single-use discount vouchers owned by users and consumed atomically on checkout."
+    },
+    "/luckySpinFeed/{spinId}": {
+      "schema": { "$ref": "#/entities/LuckySpinFeed" },
+      "description": "Public anonymized live winners ticker feed for Lucky Arcade."
+    },
+    "/sheetSyncConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SheetSyncConfig" },
+      "description": "Admin-only Google Sheets daily auto-record metadata (spreadsheet ID and sync timestamps only; never OAuth tokens)."
+    },
+    "/mediaAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Public-read Admin-write durable compressed media assets for real-time cross-browser banner/icon sync."
+    }
+  }
+}

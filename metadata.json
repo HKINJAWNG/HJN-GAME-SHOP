@@ -1,0 +1,6 @@
+{
+  "name": "HJN GAME SHOP",
+  "description": "၂၄ နာရီ Self-Service စနစ်ဖြင့် Game Item နှင့် Skin များကို Android (Google Play Store), Browser နှင့် Telegram Bot တို့မှတစ်ဆင့် ၁၅ မိနစ်အတွင်း Wallet ငွေဖြည့်ပြီး အလွယ်တကူ ဝယ်ယူနိုင်သော HJN GAME SHOP။",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "HJN GAME SHOP",
+  "short_name": "HJN SHOP",
+  "description": "၂၄ နာရီ Self-Service Game Item နှင့် Skin ဆိုင်",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#050608",
+  "theme_color": "#050608",
+  "categories": ["shopping", "entertainment", "games"],
+  "icons": [
+    {
+      "src": "/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__23836bfb.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__23836bfb.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__23836bfb.png",
+      "sizes": "1080x1080",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
