@@ -234,11 +234,11 @@
         },
         "targetType": {
           "type": "string",
-          "enum": ["topup", "order", "catalog", "announcement", "ticket", "payment", "banner", "support", "app", "promo", "flash_sale", "user", "team", "telegram"]
+          "enum": ["topup", "order", "catalog", "team", "ticket", "announcement", "payment", "banner", "promo", "flash", "user", "system"]
         },
         "targetId": {
           "type": "string",
-          "maxLength": 128
+          "maxLength": 64
         },
         "summary": {
           "type": "string",
@@ -1184,6 +1184,43 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "folder", "mimeType", "dataUrl", "updatedAt"]
+    },
+    "DailyRecord": {
+      "title": "DailyRecord",
+      "description": "Real-time aggregated daily business ledger (Wallet Top-Ups, Game & Social Orders, Revenue, Supplier Cost, Net Profit, New Users) keyed by YYYY-MM-DD (MMT).",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "paymentOrdersCount": { "type": "number" },
+        "topUpPendingMmk": { "type": "number" },
+        "topUpApprovedMmk": { "type": "number" },
+        "topUpRejectedMmk": { "type": "number" },
+        "gameOrdersCount": { "type": "number" },
+        "socialOrdersCount": { "type": "number" },
+        "deliveredOrdersCount": { "type": "number" },
+        "processingOrdersCount": { "type": "number" },
+        "cancelledOrdersCount": { "type": "number" },
+        "salesRevenueMmk": { "type": "number" },
+        "supplierCostMmk": { "type": "number" },
+        "netProfitMmk": { "type": "number" },
+        "profitMarginPct": { "type": "number" },
+        "newUsersCount": { "type": "number" },
+        "syncedLabelMmt": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "dateKey",
+        "paymentOrdersCount",
+        "topUpApprovedMmk",
+        "gameOrdersCount",
+        "socialOrdersCount",
+        "salesRevenueMmk",
+        "supplierCostMmk",
+        "netProfitMmk",
+        "newUsersCount",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1298,6 +1335,10 @@
     "/mediaAssets/{assetId}": {
       "schema": { "$ref": "#/entities/MediaAsset" },
       "description": "Public-read Admin-write durable compressed media assets for real-time cross-browser banner/icon sync."
+    },
+    "/dailyRecords/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyRecord" },
+      "description": "Owner-only real-time aggregated daily revenue, cost, profit, top-up, and order ledger keyed by YYYY-MM-DD (MMT)."
     }
   }
 }

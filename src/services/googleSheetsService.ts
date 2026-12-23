@@ -1,7 +1,26 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  type Unsubscribe,
+  writeBatch,
+} from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { OrderRecord, UserAccount, WalletTransaction } from '../types/shop';
+import { GameProduct, OrderRecord, UserAccount, WalletTransaction } from '../types/shop';
+import {
+  buildCatalogCostLookup,
+  buildDailyAndGameSummaries,
+  type DailyRecordSnapshot,
+  getMmtDateParts,
+  resolveOrderFinancials,
+} from '../utils/dailyRecords';
 
 export type SheetUserRecord = UserAccount & {
   uid: string;
@@ -32,10 +51,12 @@ export interface SheetSyncResult {
   paymentOrdersUpdated: number;
   gameOrdersAdded: number;
   gameOrdersUpdated: number;
+  gameProfitRows: number;
   usersAdded: number;
   usersUpdated: number;
   syncedAt: string;
   syncedDateKey: string;
+  syncedLabelMmt: string;
 }
 
 // Strict in-memory token cache (NEVER persisted to localStorage or sessionStorage)
@@ -88,26 +109,48 @@ export async function connectGoogleSheetsAccount(): Promise<{
 
 const SHEET_CONFIG_DOC_ID = 'main';
 
+function mapSheetSyncConfig(d: Record<string, unknown>): SheetSyncConfig {
+  return {
+    id: String(d.id || SHEET_CONFIG_DOC_ID),
+    spreadsheetId: String(d.spreadsheetId || ''),
+    spreadsheetTitle: String(d.spreadsheetTitle || 'HJN GAME SHOP - Daily Records'),
+    ...(d.spreadsheetUrl ? { spreadsheetUrl: String(d.spreadsheetUrl) } : {}),
+    autoSyncEnabled: Boolean(d.autoSyncEnabled),
+    ...(d.lastSyncedAt ? { lastSyncedAt: String(d.lastSyncedAt) } : {}),
+    ...(d.lastSyncedDateKey ? { lastSyncedDateKey: String(d.lastSyncedDateKey) } : {}),
+    ...(typeof d.lastOrdersCount === 'number' ? { lastOrdersCount: d.lastOrdersCount } : {}),
+    ...(typeof d.lastTopUpsCount === 'number' ? { lastTopUpsCount: d.lastTopUpsCount } : {}),
+    ...(typeof d.lastUsersCount === 'number' ? { lastUsersCount: d.lastUsersCount } : {}),
+  };
+}
+
 export async function loadSheetSyncConfig(): Promise<SheetSyncConfig | null> {
   try {
     const snap = await getDoc(doc(db, 'sheetSyncConfig', SHEET_CONFIG_DOC_ID));
     if (!snap.exists()) return null;
-    const d = snap.data();
-    return {
-      id: String(d.id || SHEET_CONFIG_DOC_ID),
-      spreadsheetId: String(d.spreadsheetId || ''),
-      spreadsheetTitle: String(d.spreadsheetTitle || 'HJN GAME SHOP - Daily Records'),
-      ...(d.spreadsheetUrl ? { spreadsheetUrl: String(d.spreadsheetUrl) } : {}),
-      autoSyncEnabled: Boolean(d.autoSyncEnabled),
-      ...(d.lastSyncedAt ? { lastSyncedAt: String(d.lastSyncedAt) } : {}),
-      ...(d.lastSyncedDateKey ? { lastSyncedDateKey: String(d.lastSyncedDateKey) } : {}),
-      ...(typeof d.lastOrdersCount === 'number' ? { lastOrdersCount: d.lastOrdersCount } : {}),
-      ...(typeof d.lastTopUpsCount === 'number' ? { lastTopUpsCount: d.lastTopUpsCount } : {}),
-      ...(typeof d.lastUsersCount === 'number' ? { lastUsersCount: d.lastUsersCount } : {}),
-    };
+    return mapSheetSyncConfig(snap.data() as Record<string, unknown>);
   } catch {
     return null;
   }
+}
+
+export function subscribeSheetSyncConfig(
+  onUpdate: (config: SheetSyncConfig | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'sheetSyncConfig', SHEET_CONFIG_DOC_ID),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(mapSheetSyncConfig(snap.data() as Record<string, unknown>));
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
 }
 
 export async function saveSheetSyncConfig(
@@ -162,6 +205,93 @@ export async function saveSheetSyncConfig(
   };
 }
 
+// --- Real-Time Persistent Firestore Daily Records (/dailyRecords/{YYYY-MM-DD}) ---
+
+export async function saveDailyRecordsToFirestore(
+  records: DailyRecordSnapshot[],
+  adminUid?: string
+): Promise<number> {
+  if (records.length === 0) return 0;
+  const safeAdminUid =
+    adminUid && /^[a-zA-Z0-9_-]{2,128}$/.test(adminUid) ? adminUid : undefined;
+
+  // Batch writes in chunks of 400 (Firestore limit is 500)
+  const chunkSize = 400;
+  let written = 0;
+  for (let i = 0; i < records.length; i += chunkSize) {
+    const chunk = records.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    for (const r of chunk) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.dateKey)) continue;
+      const clampCount = (n: number) => Math.max(0, Math.min(1_000_000, Math.round(n || 0)));
+      const clampMmk = (n: number) => Math.max(0, Math.min(100_000_000_000, Math.round(n || 0)));
+      const clampProfit = (n: number) =>
+        Math.max(-100_000_000_000, Math.min(100_000_000_000, Math.round(n || 0)));
+      const clampMargin = (n: number) =>
+        Math.max(-1000, Math.min(1000, Math.round((Number(n) || 0) * 10) / 10));
+
+      const payload: Record<string, unknown> = {
+        dateKey: r.dateKey,
+        paymentOrdersCount: clampCount(r.paymentOrdersCount),
+        topUpPendingMmk: clampMmk(r.topUpPendingMmk),
+        topUpApprovedMmk: clampMmk(r.topUpApprovedMmk),
+        topUpRejectedMmk: clampMmk(r.topUpRejectedMmk),
+        gameOrdersCount: clampCount(r.gameOrdersCount),
+        socialOrdersCount: clampCount(r.socialOrdersCount),
+        deliveredOrdersCount: clampCount(r.deliveredOrdersCount),
+        processingOrdersCount: clampCount(r.processingOrdersCount),
+        cancelledOrdersCount: clampCount(r.cancelledOrdersCount),
+        salesRevenueMmk: clampMmk(r.salesRevenueMmk),
+        supplierCostMmk: clampMmk(r.supplierCostMmk),
+        netProfitMmk: clampProfit(r.netProfitMmk),
+        profitMarginPct: clampMargin(r.profitMarginPct),
+        newUsersCount: clampCount(r.newUsersCount),
+        syncedLabelMmt: String(r.syncedLabelMmt || '').slice(0, 40),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeAdminUid) payload.updatedByUid = safeAdminUid;
+      batch.set(doc(db, 'dailyRecords', r.dateKey), payload);
+      written += 1;
+    }
+    await batch.commit();
+  }
+  return written;
+}
+
+export function subscribeDailyRecords(
+  onUpdate: (records: DailyRecordSnapshot[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'dailyRecords'), orderBy('dateKey', 'desc'), limit(90)),
+    (snap) => {
+      const items: DailyRecordSnapshot[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          dateKey: String(d.dateKey || docSnap.id),
+          paymentOrdersCount: Number(d.paymentOrdersCount) || 0,
+          topUpPendingMmk: Number(d.topUpPendingMmk) || 0,
+          topUpApprovedMmk: Number(d.topUpApprovedMmk) || 0,
+          topUpRejectedMmk: Number(d.topUpRejectedMmk) || 0,
+          gameOrdersCount: Number(d.gameOrdersCount) || 0,
+          socialOrdersCount: Number(d.socialOrdersCount) || 0,
+          deliveredOrdersCount: Number(d.deliveredOrdersCount) || 0,
+          processingOrdersCount: Number(d.processingOrdersCount) || 0,
+          cancelledOrdersCount: Number(d.cancelledOrdersCount) || 0,
+          salesRevenueMmk: Number(d.salesRevenueMmk) || 0,
+          supplierCostMmk: Number(d.supplierCostMmk) || 0,
+          netProfitMmk: Number(d.netProfitMmk) || 0,
+          profitMarginPct: Number(d.profitMarginPct) || 0,
+          newUsersCount: Number(d.newUsersCount) || 0,
+          syncedLabelMmt: String(d.syncedLabelMmt || ''),
+        };
+      });
+      onUpdate(items);
+    },
+    (err) => onError?.(err)
+  );
+}
+
 export function extractSpreadsheetId(input: string): string {
   const trimmed = input.trim();
   const urlMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,128})/);
@@ -169,23 +299,31 @@ export function extractSpreadsheetId(input: string): string {
   return trimmed.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
-const TABS = {
+export const SHEET_TABS = {
   daily: 'Daily Summary',
   payments: 'Payment Orders',
   orders: 'Game & Social Orders',
+  profit: 'Cost & Profit',
   users: 'Users',
 } as const;
 
 const HEADERS = {
   daily: [
     'Date (MMT)',
-    'Payment Orders Count',
+    'Payment Orders',
+    'Top-Up Pending (MMK)',
     'Top-Up Approved (MMK)',
-    'Game & Social Orders Count',
+    'Top-Up Rejected/Cancel (MMK)',
+    'Game Orders',
+    'Social Orders',
+    'Delivered Orders',
+    'Processing Orders',
+    'Cancelled Orders',
     'Sales Revenue (MMK)',
     'Supplier Cost (MMK)',
     'Net Profit (MMK)',
-    'New Users Count',
+    'Profit Margin (%)',
+    'New Users',
     'Last Synced (MMT)',
   ],
   payments: [
@@ -209,6 +347,7 @@ const HEADERS = {
     'Buyer Name',
     'Account ID',
     'Game / Product',
+    'Category',
     'Package',
     'Qty',
     'Player ID',
@@ -221,6 +360,18 @@ const HEADERS = {
     'Paid (MMK)',
     'Supplier Cost (MMK)',
     'Net Profit (MMK)',
+    'Margin (%)',
+  ],
+  profit: [
+    'Game ID',
+    'Game / Product',
+    'Category',
+    'Active Orders',
+    'Sales Revenue (MMK)',
+    'Supplier Cost (MMK)',
+    'Net Profit (MMK)',
+    'Profit Margin (%)',
+    'Last Synced (MMT)',
   ],
   users: [
     'UID',
@@ -235,23 +386,6 @@ const HEADERS = {
     'Last Updated (MMT)',
   ],
 } as const;
-
-function mmtParts(iso?: string): { dateKey: string; timeLabel: string } {
-  const ms = iso ? Date.parse(iso) : Date.now();
-  const safeMs = Number.isFinite(ms) ? ms : Date.now();
-  const mmt = new Date(safeMs + 390 * 60 * 1000);
-  const y = mmt.getUTCFullYear();
-  const m = String(mmt.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(mmt.getUTCDate()).padStart(2, '0');
-  const rawHour = mmt.getUTCHours();
-  const ampm = rawHour >= 12 ? 'PM' : 'AM';
-  const hh = String(rawHour % 12 || 12).padStart(2, '0');
-  const min = String(mmt.getUTCMinutes()).padStart(2, '0');
-  return {
-    dateKey: `${y}-${m}-${d}`,
-    timeLabel: `${hh}:${min} ${ampm}`,
-  };
-}
 
 // Neutralize spreadsheet formula triggers on untrusted text strings
 function safeCellText(val: unknown): string {
@@ -322,19 +456,15 @@ export async function createMasterShopSpreadsheet(
         locale: 'en_US',
         timeZone: 'Asia/Yangon',
       },
-      sheets: [
-        { properties: { title: TABS.daily, gridProperties: { frozenRowCount: 1 } } },
-        { properties: { title: TABS.payments, gridProperties: { frozenRowCount: 1 } } },
-        { properties: { title: TABS.orders, gridProperties: { frozenRowCount: 1 } } },
-        { properties: { title: TABS.users, gridProperties: { frozenRowCount: 1 } } },
-      ],
+      sheets: Object.values(SHEET_TABS).map((tabTitle) => ({
+        properties: { title: tabTitle, gridProperties: { frozenRowCount: 1 } },
+      })),
     }),
   });
 
   const spreadsheetId = createResp.spreadsheetId;
   const sheetIds = (createResp.sheets || []).map((s) => s.properties.sheetId);
 
-  // Seed headers & sleek dark-gold formatting
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     accessToken,
@@ -343,10 +473,11 @@ export async function createMasterShopSpreadsheet(
       body: JSON.stringify({
         valueInputOption: 'RAW',
         data: [
-          { range: `'${TABS.daily}'!A1`, values: [HEADERS.daily] },
-          { range: `'${TABS.payments}'!A1`, values: [HEADERS.payments] },
-          { range: `'${TABS.orders}'!A1`, values: [HEADERS.orders] },
-          { range: `'${TABS.users}'!A1`, values: [HEADERS.users] },
+          { range: `'${SHEET_TABS.daily}'!A1`, values: [HEADERS.daily] },
+          { range: `'${SHEET_TABS.payments}'!A1`, values: [HEADERS.payments] },
+          { range: `'${SHEET_TABS.orders}'!A1`, values: [HEADERS.orders] },
+          { range: `'${SHEET_TABS.profit}'!A1`, values: [HEADERS.profit] },
+          { range: `'${SHEET_TABS.users}'!A1`, values: [HEADERS.users] },
         ],
       }),
     }
@@ -386,7 +517,7 @@ async function ensureTabsExist(
   );
 
   const existingTitles = new Set((meta.sheets || []).map((s) => s.properties.title));
-  const missingTabs = Object.values(TABS).filter((name) => !existingTitles.has(name));
+  const missingTabs = Object.values(SHEET_TABS).filter((name) => !existingTitles.has(name));
 
   if (missingTabs.length > 0) {
     const addResp = await sheetsFetch<{
@@ -422,7 +553,7 @@ async function ensureTabsExist(
     }
   }
 
-  // Guarantee header rows exist on all 4 tabs
+  // Guarantee header rows exist on all 5 tabs
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     accessToken,
@@ -431,10 +562,11 @@ async function ensureTabsExist(
       body: JSON.stringify({
         valueInputOption: 'RAW',
         data: [
-          { range: `'${TABS.daily}'!A1`, values: [HEADERS.daily] },
-          { range: `'${TABS.payments}'!A1`, values: [HEADERS.payments] },
-          { range: `'${TABS.orders}'!A1`, values: [HEADERS.orders] },
-          { range: `'${TABS.users}'!A1`, values: [HEADERS.users] },
+          { range: `'${SHEET_TABS.daily}'!A1`, values: [HEADERS.daily] },
+          { range: `'${SHEET_TABS.payments}'!A1`, values: [HEADERS.payments] },
+          { range: `'${SHEET_TABS.orders}'!A1`, values: [HEADERS.orders] },
+          { range: `'${SHEET_TABS.profit}'!A1`, values: [HEADERS.profit] },
+          { range: `'${SHEET_TABS.users}'!A1`, values: [HEADERS.users] },
         ],
       }),
     }
@@ -456,7 +588,7 @@ async function readColumnAIndex(
   (resp.values || []).forEach((row, i) => {
     const key = String(row?.[0] || '').trim();
     if (key) {
-      map.set(key, i + 2); // 1-indexed sheet row
+      map.set(key, i + 2);
     }
   });
   return map;
@@ -468,24 +600,33 @@ export async function syncAllShopRecordsToSheet(params: {
   transactions: Array<WalletTransaction & { uid: string }>;
   orders: Array<OrderRecord & { uid: string; accountId?: string; userName?: string }>;
   users: SheetUserRecord[];
+  gamesCatalog?: GameProduct[];
 }): Promise<SheetSyncResult> {
-  const { accessToken, spreadsheetId, transactions, orders, users } = params;
+  const { accessToken, spreadsheetId, transactions, orders, users, gamesCatalog = [] } = params;
   const spreadsheetTitle = await ensureTabsExist(accessToken, spreadsheetId);
 
-  const [dailyIdx, payIdx, ordIdx, userIdx] = await Promise.all([
-    readColumnAIndex(accessToken, spreadsheetId, TABS.daily),
-    readColumnAIndex(accessToken, spreadsheetId, TABS.payments),
-    readColumnAIndex(accessToken, spreadsheetId, TABS.orders),
-    readColumnAIndex(accessToken, spreadsheetId, TABS.users),
+  const [dailyIdx, payIdx, ordIdx, profitIdx, userIdx] = await Promise.all([
+    readColumnAIndex(accessToken, spreadsheetId, SHEET_TABS.daily),
+    readColumnAIndex(accessToken, spreadsheetId, SHEET_TABS.payments),
+    readColumnAIndex(accessToken, spreadsheetId, SHEET_TABS.orders),
+    readColumnAIndex(accessToken, spreadsheetId, SHEET_TABS.profit),
+    readColumnAIndex(accessToken, spreadsheetId, SHEET_TABS.users),
   ]);
 
-  const nowParts = mmtParts(new Date().toISOString());
   const syncedAtIso = new Date().toISOString();
-  const syncedLabel = `${nowParts.dateKey} ${nowParts.timeLabel}`;
+  const { dailyRecords, gameSummaries, syncedLabelMmt, todayKey } = buildDailyAndGameSummaries({
+    transactions,
+    orders,
+    users,
+    gamesCatalog,
+    nowIso: syncedAtIso,
+  });
+  const costLookup = buildCatalogCostLookup(gamesCatalog);
 
   const valueUpdates: Array<{ range: string; values: Array<Array<string | number>> }> = [];
   const paymentAppends: Array<Array<string | number>> = [];
   const orderAppends: Array<Array<string | number>> = [];
+  const profitAppends: Array<Array<string | number>> = [];
   const userAppends: Array<Array<string | number>> = [];
   const dailyAppends: Array<Array<string | number>> = [];
 
@@ -493,44 +634,9 @@ export async function syncAllShopRecordsToSheet(params: {
   let gameOrdersUpdated = 0;
   let usersUpdated = 0;
 
-  // Aggregation map keyed by MMT Date YYYY-MM-DD
-  const dailyAgg = new Map<
-    string,
-    {
-      payCount: number;
-      topUpApproved: number;
-      orderCount: number;
-      salesMmk: number;
-      costMmk: number;
-      newUsers: number;
-    }
-  >();
-
-  const ensureDay = (dayKey: string) => {
-    let entry = dailyAgg.get(dayKey);
-    if (!entry) {
-      entry = {
-        payCount: 0,
-        topUpApproved: 0,
-        orderCount: 0,
-        salesMmk: 0,
-        costMmk: 0,
-        newUsers: 0,
-      };
-      dailyAgg.set(dayKey, entry);
-    }
-    return entry;
-  };
-
   // 1. Payment Orders
   for (const tx of transactions) {
-    const dt = mmtParts(tx.createdAt);
-    const day = ensureDay(dt.dateKey);
-    day.payCount += 1;
-    if (tx.status === 'Completed') {
-      day.topUpApproved += Math.round(Number(tx.amountMmk) || 0);
-    }
-
+    const dt = getMmtDateParts(tx.createdAt);
     const rowValues: Array<string | number> = [
       safeCellText(tx.id),
       dt.dateKey,
@@ -547,27 +653,17 @@ export async function syncAllShopRecordsToSheet(params: {
 
     const existingRow = payIdx.get(tx.id);
     if (existingRow) {
-      valueUpdates.push({ range: `'${TABS.payments}'!A${existingRow}`, values: [rowValues] });
+      valueUpdates.push({ range: `'${SHEET_TABS.payments}'!A${existingRow}`, values: [rowValues] });
       paymentOrdersUpdated += 1;
     } else {
       paymentAppends.push(rowValues);
     }
   }
 
-  // 2. Game & Social Orders
+  // 2. Game & Social Orders (with accurate resolved Cost, Profit, Margin)
   for (const ord of orders) {
-    const dt = mmtParts(ord.createdAt);
-    const day = ensureDay(dt.dateKey);
-    const paidMmk = Math.round(Number(ord.priceMmk) || 0);
-    const costMmk = Math.round(Number(ord.costMmk) || 0);
-    const profitMmk = costMmk > 0 ? paidMmk - costMmk : 0;
-
-    if (ord.status !== 'Cancelled') {
-      day.orderCount += 1;
-      day.salesMmk += paidMmk;
-      day.costMmk += costMmk;
-    }
-
+    const dt = getMmtDateParts(ord.createdAt);
+    const fin = resolveOrderFinancials(ord, costLookup);
     const rowValues: Array<string | number> = [
       safeCellText(ord.id),
       dt.dateKey,
@@ -576,34 +672,58 @@ export async function syncAllShopRecordsToSheet(params: {
       safeCellText(ord.userName || 'Gamer'),
       safeCellText(ord.accountId || ''),
       safeCellText(ord.gameTitle),
+      fin.isSocial ? 'Social/App' : 'Game',
       safeCellText(ord.packageLabel),
       Math.max(1, Math.round(Number(ord.quantity) || 1)),
       safeCellText(ord.playerId),
       safeCellText(ord.zoneId || ''),
       safeCellText(ord.serverRegion || ''),
       safeCellText(ord.playerName || ''),
-      Math.round(Number(ord.originalPriceMmk || paidMmk)),
+      Math.round(Number(ord.originalPriceMmk || fin.paidMmk)),
       Math.round(Number(ord.discountMmk) || 0),
-      safeCellText(ord.promoCode || ord.voucherCode || (ord.flashSaleId ? `FLASH:${ord.flashSaleId}` : '')),
-      paidMmk,
-      costMmk,
-      profitMmk,
+      safeCellText(
+        ord.promoCode || ord.voucherCode || (ord.flashSaleId ? `FLASH:${ord.flashSaleId}` : '')
+      ),
+      fin.paidMmk,
+      fin.costMmk,
+      fin.profitMmk,
+      fin.marginPct,
     ];
 
     const existingRow = ordIdx.get(ord.id);
     if (existingRow) {
-      valueUpdates.push({ range: `'${TABS.orders}'!A${existingRow}`, values: [rowValues] });
+      valueUpdates.push({ range: `'${SHEET_TABS.orders}'!A${existingRow}`, values: [rowValues] });
       gameOrdersUpdated += 1;
     } else {
       orderAppends.push(rowValues);
     }
   }
 
-  // 3. Users Directory
+  // 3. Per-Game Cost & Profit Tab
+  for (const g of gameSummaries) {
+    const rowValues: Array<string | number> = [
+      safeCellText(g.gameId),
+      safeCellText(g.gameTitle),
+      g.category,
+      g.ordersCount,
+      g.salesRevenueMmk,
+      g.supplierCostMmk,
+      g.netProfitMmk,
+      g.profitMarginPct,
+      syncedLabelMmt,
+    ];
+    const existingRow = profitIdx.get(g.gameId);
+    if (existingRow) {
+      valueUpdates.push({ range: `'${SHEET_TABS.profit}'!A${existingRow}`, values: [rowValues] });
+    } else {
+      profitAppends.push(rowValues);
+    }
+  }
+
+  // 4. Users Directory
   for (const u of users) {
-    const created = mmtParts(u.createdAt);
-    const updated = mmtParts(u.updatedAt || u.createdAt);
-    ensureDay(created.dateKey).newUsers += 1;
+    const created = getMmtDateParts(u.createdAt);
+    const updated = getMmtDateParts(u.updatedAt || u.createdAt);
 
     const rowValues: Array<string | number> = [
       safeCellText(u.uid),
@@ -614,45 +734,48 @@ export async function syncAllShopRecordsToSheet(params: {
       Math.round(Number(u.totalSpentMmk) || 0),
       Math.round(Number(u.points) || 0),
       Math.round(Number(u.spinTickets) || 0),
-      `${created.dateKey} ${created.timeLabel}`,
-      `${updated.dateKey} ${updated.timeLabel}`,
+      created.fullLabel,
+      updated.fullLabel,
     ];
 
     const existingRow = userIdx.get(u.uid);
     if (existingRow) {
-      valueUpdates.push({ range: `'${TABS.users}'!A${existingRow}`, values: [rowValues] });
+      valueUpdates.push({ range: `'${SHEET_TABS.users}'!A${existingRow}`, values: [rowValues] });
       usersUpdated += 1;
     } else {
       userAppends.push(rowValues);
     }
   }
 
-  // 4. Daily Summary (always includes today MMT)
-  ensureDay(nowParts.dateKey);
-  const sortedDays = Array.from(dailyAgg.keys()).sort((a, b) => b.localeCompare(a));
-  for (const dayKey of sortedDays) {
-    const d = dailyAgg.get(dayKey)!;
-    const profit = d.costMmk > 0 ? d.salesMmk - d.costMmk : 0;
+  // 5. Daily Summary Tab (always includes today MMT + full financial breakdown)
+  for (const d of dailyRecords) {
     const rowValues: Array<string | number> = [
-      dayKey,
-      d.payCount,
-      d.topUpApproved,
-      d.orderCount,
-      d.salesMmk,
-      d.costMmk,
-      profit,
-      d.newUsers,
-      syncedLabel,
+      d.dateKey,
+      d.paymentOrdersCount,
+      d.topUpPendingMmk,
+      d.topUpApprovedMmk,
+      d.topUpRejectedMmk,
+      d.gameOrdersCount,
+      d.socialOrdersCount,
+      d.deliveredOrdersCount,
+      d.processingOrdersCount,
+      d.cancelledOrdersCount,
+      d.salesRevenueMmk,
+      d.supplierCostMmk,
+      d.netProfitMmk,
+      d.profitMarginPct,
+      d.newUsersCount,
+      syncedLabelMmt,
     ];
-    const existingRow = dailyIdx.get(dayKey);
+    const existingRow = dailyIdx.get(d.dateKey);
     if (existingRow) {
-      valueUpdates.push({ range: `'${TABS.daily}'!A${existingRow}`, values: [rowValues] });
+      valueUpdates.push({ range: `'${SHEET_TABS.daily}'!A${existingRow}`, values: [rowValues] });
     } else {
       dailyAppends.push(rowValues);
     }
   }
 
-  // Execute batch updates for existing rows
+  // Execute chunked batch updates for existing rows
   if (valueUpdates.length > 0) {
     const chunkSize = 150;
     for (let i = 0; i < valueUpdates.length; i += chunkSize) {
@@ -672,10 +795,11 @@ export async function syncAllShopRecordsToSheet(params: {
 
   // Append new rows per tab
   const appendGroups: Array<{ tab: string; rows: Array<Array<string | number>> }> = [
-    { tab: TABS.daily, rows: dailyAppends },
-    { tab: TABS.payments, rows: paymentAppends },
-    { tab: TABS.orders, rows: orderAppends },
-    { tab: TABS.users, rows: userAppends },
+    { tab: SHEET_TABS.daily, rows: dailyAppends },
+    { tab: SHEET_TABS.payments, rows: paymentAppends },
+    { tab: SHEET_TABS.orders, rows: orderAppends },
+    { tab: SHEET_TABS.profit, rows: profitAppends },
+    { tab: SHEET_TABS.users, rows: userAppends },
   ];
 
   for (const group of appendGroups) {
@@ -693,14 +817,16 @@ export async function syncAllShopRecordsToSheet(params: {
   return {
     spreadsheetId,
     spreadsheetTitle,
-    dailyRows: sortedDays.length,
+    dailyRows: dailyRecords.length,
     paymentOrdersAdded: paymentAppends.length,
     paymentOrdersUpdated,
     gameOrdersAdded: orderAppends.length,
     gameOrdersUpdated,
+    gameProfitRows: gameSummaries.length,
     usersAdded: userAppends.length,
     usersUpdated,
     syncedAt: syncedAtIso,
-    syncedDateKey: nowParts.dateKey,
+    syncedDateKey: todayKey,
+    syncedLabelMmt,
   };
 }

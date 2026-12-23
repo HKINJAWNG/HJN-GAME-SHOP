@@ -1,0 +1,26 @@
+{
+  "id": "/admin",
+  "name": "HJN Admin Dashboard",
+  "short_name": "HJN Admin",
+  "description": "Private Operations Dashboard for HJN GAME SHOP",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050608",
+  "theme_color": "#050608",
+  "icons": [
+    {
+      "src": "/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__23836bfb.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__23836bfb.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

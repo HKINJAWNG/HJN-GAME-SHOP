@@ -650,6 +650,66 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDailyRecord(data, dateKey) {
+      return data.keys().hasAll([
+          'dateKey',
+          'paymentOrdersCount',
+          'topUpPendingMmk',
+          'topUpApprovedMmk',
+          'topUpRejectedMmk',
+          'gameOrdersCount',
+          'socialOrdersCount',
+          'deliveredOrdersCount',
+          'processingOrdersCount',
+          'cancelledOrdersCount',
+          'salesRevenueMmk',
+          'supplierCostMmk',
+          'netProfitMmk',
+          'profitMarginPct',
+          'newUsersCount',
+          'syncedLabelMmt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dateKey',
+          'paymentOrdersCount',
+          'topUpPendingMmk',
+          'topUpApprovedMmk',
+          'topUpRejectedMmk',
+          'gameOrdersCount',
+          'socialOrdersCount',
+          'deliveredOrdersCount',
+          'processingOrdersCount',
+          'cancelledOrdersCount',
+          'salesRevenueMmk',
+          'supplierCostMmk',
+          'netProfitMmk',
+          'profitMarginPct',
+          'newUsersCount',
+          'syncedLabelMmt',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.dateKey is string && data.dateKey == dateKey && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.paymentOrdersCount is number && data.paymentOrdersCount >= 0 && data.paymentOrdersCount <= 1000000
+        && data.topUpPendingMmk is number && data.topUpPendingMmk >= 0 && data.topUpPendingMmk <= 100000000000
+        && data.topUpApprovedMmk is number && data.topUpApprovedMmk >= 0 && data.topUpApprovedMmk <= 100000000000
+        && data.topUpRejectedMmk is number && data.topUpRejectedMmk >= 0 && data.topUpRejectedMmk <= 100000000000
+        && data.gameOrdersCount is number && data.gameOrdersCount >= 0 && data.gameOrdersCount <= 1000000
+        && data.socialOrdersCount is number && data.socialOrdersCount >= 0 && data.socialOrdersCount <= 1000000
+        && data.deliveredOrdersCount is number && data.deliveredOrdersCount >= 0 && data.deliveredOrdersCount <= 1000000
+        && data.processingOrdersCount is number && data.processingOrdersCount >= 0 && data.processingOrdersCount <= 1000000
+        && data.cancelledOrdersCount is number && data.cancelledOrdersCount >= 0 && data.cancelledOrdersCount <= 1000000
+        && data.salesRevenueMmk is number && data.salesRevenueMmk >= 0 && data.salesRevenueMmk <= 100000000000
+        && data.supplierCostMmk is number && data.supplierCostMmk >= 0 && data.supplierCostMmk <= 100000000000
+        && data.netProfitMmk is number && data.netProfitMmk >= -100000000000 && data.netProfitMmk <= 100000000000
+        && data.profitMarginPct is number && data.profitMarginPct >= -1000 && data.profitMarginPct <= 1000
+        && data.newUsersCount is number && data.newUsersCount >= 0 && data.newUsersCount <= 1000000
+        && data.syncedLabelMmt is string && data.syncedLabelMmt.size() <= 40
+        && (!('updatedByUid' in data) || (data.updatedByUid is string && isValidId(data.updatedByUid)))
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Startup Connectivity Check
@@ -1425,6 +1485,17 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isOwnerAdmin() && isValidId(configId);
+    }
+
+    // Owner-Only Real-Time Daily Business Ledger (Sales, Cost, Profit, Top-Ups, Orders)
+    match /dailyRecords/{dateKey} {
+      allow get, list: if isOwnerAdmin();
+
+      allow create, update: if isOwnerAdmin()
+        && isValidDailyRecord(incoming(), dateKey)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isOwnerAdmin() && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
     // Cross-Browser Durable Media Assets (Public Get for Instant Display, Admin Write)

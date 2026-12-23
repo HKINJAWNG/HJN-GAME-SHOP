@@ -144,6 +144,35 @@ import {
   subscribeAdminAuditLogs,
   writeAdminAuditLog,
 } from '../services/adminRbacService';
+import {
+  clearSheetsToken,
+  connectGoogleSheetsAccount,
+  createMasterShopSpreadsheet,
+  getCachedSheetsEmail,
+  getCachedSheetsToken,
+  saveDailyRecordsToFirestore,
+  saveSheetSyncConfig,
+  type SheetSyncConfig,
+  type SheetSyncResult,
+  subscribeDailyRecords,
+  subscribeSheetSyncConfig,
+  syncAllShopRecordsToSheet,
+} from '../services/googleSheetsService';
+import {
+  buildCatalogCostLookup,
+  buildDailyAndGameSummaries,
+  buildDailyRecordContentHash,
+  buildLiveSyncSignature,
+  type DailyRecordSnapshot,
+  resolveOrderFinancials,
+} from '../utils/dailyRecords';
+import {
+  fetchSheetsBridgeStatus,
+  removeSheetsBridgeConfig,
+  saveSheetsBridgeConfig,
+  type SheetsBridgeStatus,
+  syncViaSheetsBridge,
+} from '../services/googleSheetsBridgeService';
 
 const ITEM_ART_OPTIONS: { value: ItemArtType; label: string }[] = [
   { value: 'diamond-small', label: 'Diamond Single' },
@@ -238,6 +267,34 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [activeAdmins, setActiveAdmins] = useState<ActiveAdminProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([]);
   const [passcodeUnlocked, setPasscodeUnlocked] = useState(false);
+
+  // Root-level Real-Time Firebase dailyRecords & Google Sheets 5-Tab Auto-Sync State (Owner Only)
+  const [sheetConfig, setSheetConfig] = useState<SheetSyncConfig | null>(null);
+  const [loadingSheetConfig, setLoadingSheetConfig] = useState(false);
+  const [sheetConnectedEmail, setSheetConnectedEmail] = useState<string | null>(() =>
+    getCachedSheetsEmail()
+  );
+  const [sheetHasToken, setSheetHasToken] = useState<boolean>(() => Boolean(getCachedSheetsToken()));
+  const [sheetConnecting, setSheetConnecting] = useState(false);
+  const [sheetCreating, setSheetCreating] = useState(false);
+  const [sheetSyncing, setSheetSyncing] = useState(false);
+  const [sheetSavingLink, setSheetSavingLink] = useState(false);
+  const [sheetLastError, setSheetLastError] = useState<string | null>(null);
+  const [sheetLastResult, setSheetLastResult] = useState<SheetSyncResult | null>(null);
+  const [firestoreDailyRecords, setFirestoreDailyRecords] = useState<DailyRecordSnapshot[]>([]);
+  const [dailySaving, setDailySaving] = useState(false);
+  const [bridgeStatus, setBridgeStatus] = useState<SheetsBridgeStatus>({
+    configured: false,
+    source: 'none',
+    maskedUrl: '',
+    hasSecret: false,
+  });
+  const [bridgeSaving, setBridgeSaving] = useState(false);
+  const sheetInFlightRef = useRef(false);
+  const sheetPendingResyncRef = useRef(false);
+  const sheetSyncedSigRef = useRef('');
+  const sheetRetryTimerRef = useRef<number | null>(null);
+  const dailyHashesRef = useRef<Map<string, string>>(new Map());
   const [passcodeInput, setPasscodeInput] = useState('');
   const [showPasscodeChars, setShowPasscodeChars] = useState(false);
   const [gatePasscodeShakeKey, setGatePasscodeShakeKey] = useState(0);
@@ -478,19 +535,512 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const unsubAudit = subscribeAdminAuditLogs(adminProfile, setAuditLogs);
     let unsubAllow = () => {};
     let unsubRoster = () => {};
+    let unsubSheetCfg = () => {};
+    let unsubDaily = () => {};
     if (adminProfile.role === 'owner') {
       unsubAllow = subscribeAdminAllowlist(setAllowlist);
       unsubRoster = subscribeActiveAdminsRoster(setActiveAdmins);
+      setLoadingSheetConfig(true);
+      void fetchSheetsBridgeStatus().then(setBridgeStatus).catch(() => undefined);
+      unsubSheetCfg = subscribeSheetSyncConfig(
+        (cfg) => {
+          setSheetConfig(cfg);
+          setLoadingSheetConfig(false);
+        },
+        () => {
+          setLoadingSheetConfig(false);
+        }
+      );
+      unsubDaily = subscribeDailyRecords((rows) => {
+        setFirestoreDailyRecords(rows);
+        // Seed known hashes from persisted Firestore records so page reload avoids redundant writes
+        const nextMap = new Map(dailyHashesRef.current);
+        for (const r of rows) {
+          if (!nextMap.has(r.dateKey)) {
+            nextMap.set(r.dateKey, buildDailyRecordContentHash(r));
+          }
+        }
+        dailyHashesRef.current = nextMap;
+      });
+    } else {
+      setSheetConfig(null);
+      setFirestoreDailyRecords([]);
+      setLoadingSheetConfig(false);
     }
     return () => {
       unsubAudit();
       unsubAllow();
       unsubRoster();
+      unsubSheetCfg();
+      unsubDaily();
     };
   }, [isAdmin, passcodeUnlocked, adminProfile]);
 
   const dashboardRef = useRef<FirestoreAdminDashboard | null>(null);
   dashboardRef.current = dashboard;
+
+  // Derived real-time daily business ledger & per-game profit summaries
+  const liveLedger = useMemo(
+    () =>
+      buildDailyAndGameSummaries({
+        transactions: dashboard?.transactions ?? [],
+        orders: dashboard?.orders ?? [],
+        users: dashboard?.users ?? [],
+        gamesCatalog,
+      }),
+    [dashboard?.transactions, dashboard?.orders, dashboard?.users, gamesCatalog]
+  );
+
+  // Automatic Real-Time Firebase `/dailyRecords/{dateKey}` Persistence (Dirty-day diffing only)
+  useEffect(() => {
+    if (!isAdmin || !passcodeUnlocked || adminProfile?.role !== 'owner' || !dashboard) return;
+    const dirtyDays = liveLedger.dailyRecords.filter(
+      (r) => dailyHashesRef.current.get(r.dateKey) !== buildDailyRecordContentHash(r)
+    );
+    if (dirtyDays.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      setDailySaving(true);
+      void saveDailyRecordsToFirestore(dirtyDays, firebaseUser?.uid)
+        .then(() => {
+          for (const d of dirtyDays) {
+            dailyHashesRef.current.set(d.dateKey, buildDailyRecordContentHash(d));
+          }
+        })
+        .catch(() => {
+          // Will retry naturally on next state update
+        })
+        .finally(() => {
+          setDailySaving(false);
+        });
+    }, 2200);
+
+    return () => window.clearTimeout(timer);
+  }, [isAdmin, passcodeUnlocked, adminProfile?.role, dashboard, liveLedger.dailyRecords, firebaseUser?.uid]);
+
+  const sheetConfigRef = useRef<SheetSyncConfig | null>(null);
+  sheetConfigRef.current = sheetConfig;
+  const bridgeStatusRef = useRef<SheetsBridgeStatus>(bridgeStatus);
+  bridgeStatusRef.current = bridgeStatus;
+  const gamesCatalogRef = useRef<GameProduct[]>(gamesCatalog);
+  gamesCatalogRef.current = gamesCatalog;
+
+  const executeLiveSheetSync = useCallback(
+    async (opts?: { silent?: boolean; force?: boolean }) => {
+      const silent = opts?.silent ?? false;
+      const force = opts?.force ?? false;
+      const bridgeCfg = bridgeStatusRef.current;
+      const useBridge = bridgeCfg.configured;
+      const token = getCachedSheetsToken();
+      const cfg = sheetConfigRef.current;
+      const snap = dashboardRef.current;
+      if (!snap) return;
+      if (!useBridge && (!token || !cfg?.spreadsheetId)) return;
+
+      if (sheetInFlightRef.current) {
+        sheetPendingResyncRef.current = true;
+        return;
+      }
+
+      const currentSig = buildLiveSyncSignature({
+        spreadsheetId: useBridge ? 'bridge' : cfg?.spreadsheetId || '',
+        transactions: snap.transactions,
+        orders: snap.orders,
+        users: snap.users,
+        gamesCatalog: gamesCatalogRef.current,
+      });
+
+      if (!force && currentSig === sheetSyncedSigRef.current) return;
+
+      sheetInFlightRef.current = true;
+      sheetPendingResyncRef.current = false;
+      setSheetSyncing(true);
+      setSheetLastError(null);
+      if (sheetRetryTimerRef.current) {
+        window.clearTimeout(sheetRetryTimerRef.current);
+        sheetRetryTimerRef.current = null;
+      }
+
+      try {
+        if (useBridge) {
+          const ledger = buildDailyAndGameSummaries({
+            transactions: snap.transactions,
+            orders: snap.orders,
+            users: snap.users,
+            gamesCatalog: gamesCatalogRef.current,
+          });
+          const costLookup = buildCatalogCostLookup(gamesCatalogRef.current);
+          const resolvedOrders = snap.orders.map((o) => {
+            const fin = resolveOrderFinancials(o, costLookup);
+            return { ...o, costMmk: fin.costMmk };
+          });
+          const res = await syncViaSheetsBridge({
+            dailyRecords: ledger.dailyRecords,
+            transactions: snap.transactions,
+            orders: resolvedOrders,
+            gameSummaries: ledger.gameSummaries,
+            users: snap.users,
+            syncedLabelMmt: ledger.syncedLabelMmt,
+          });
+          sheetSyncedSigRef.current = currentSig;
+          setBridgeStatus((prev) => ({
+            ...prev,
+            lastSyncedAt: res.syncedAt,
+            lastError: undefined,
+          }));
+          setSheetLastResult({
+            spreadsheetId: cfg?.spreadsheetId || 'bridge',
+            spreadsheetTitle: cfg?.spreadsheetTitle || 'HJN GAME SHOP - Daily Records',
+            dailyRows: res.counts?.daily ?? ledger.dailyRecords.length,
+            paymentOrdersAdded: res.counts?.payments ?? snap.transactions.length,
+            paymentOrdersUpdated: 0,
+            gameOrdersAdded: res.counts?.orders ?? snap.orders.length,
+            gameOrdersUpdated: 0,
+            gameProfitRows: res.counts?.profit ?? ledger.gameSummaries.length,
+            usersAdded: res.counts?.users ?? snap.users.length,
+            usersUpdated: 0,
+            syncedAt: res.syncedAt,
+            syncedDateKey: ledger.todayKey,
+            syncedLabelMmt: ledger.syncedLabelMmt,
+          });
+          if (cfg?.spreadsheetId) {
+            const updatedCfg = await saveSheetSyncConfig(
+              {
+                spreadsheetId: cfg.spreadsheetId,
+                spreadsheetTitle: cfg.spreadsheetTitle,
+                autoSyncEnabled: true,
+                lastSyncedAt: res.syncedAt,
+                lastSyncedDateKey: ledger.todayKey,
+                lastOrdersCount: snap.orders.length,
+                lastTopUpsCount: snap.transactions.length,
+                lastUsersCount: snap.users.length,
+              },
+              firebaseUser?.uid
+            ).catch(() => null);
+            if (updatedCfg) setSheetConfig(updatedCfg);
+          }
+          if (!silent) {
+            playTopUpSuccessSound();
+            onToast(
+              'success',
+              '24/7 Always-On Sheets Sync ပြီးစီးပါပြီ',
+              `Payments ${snap.transactions.length} · Orders ${snap.orders.length} · Daily ${ledger.dailyRecords.length} days`
+            );
+          }
+        } else if (token && cfg?.spreadsheetId) {
+          const result = await syncAllShopRecordsToSheet({
+            accessToken: token,
+            spreadsheetId: cfg.spreadsheetId,
+            transactions: snap.transactions,
+            orders: snap.orders,
+            users: snap.users,
+            gamesCatalog: gamesCatalogRef.current,
+          });
+          sheetSyncedSigRef.current = currentSig;
+          setSheetLastResult(result);
+
+          const updatedCfg = await saveSheetSyncConfig(
+            {
+              spreadsheetId: result.spreadsheetId,
+              spreadsheetTitle: result.spreadsheetTitle,
+              autoSyncEnabled: cfg.autoSyncEnabled,
+              lastSyncedAt: result.syncedAt,
+              lastSyncedDateKey: result.syncedDateKey,
+              lastOrdersCount: snap.orders.length,
+              lastTopUpsCount: snap.transactions.length,
+              lastUsersCount: snap.users.length,
+            },
+            firebaseUser?.uid
+          );
+          setSheetConfig(updatedCfg);
+
+          if (!silent) {
+            if (adminProfile) {
+              void writeAdminAuditLog({
+                actor: adminProfile,
+                action: 'sync_google_sheets',
+                targetType: 'system',
+                targetId: result.spreadsheetId.slice(0, 64),
+                summary: `Google Sheets 5-Tab Sync (Pay +${result.paymentOrdersAdded}/~${result.paymentOrdersUpdated}, Ord +${result.gameOrdersAdded}/~${result.gameOrdersUpdated}, Profit ${result.gameProfitRows} games)`,
+                source: 'dashboard',
+              });
+            }
+            playTopUpSuccessSound();
+            onToast(
+              'success',
+              'Google Sheets Live Sync ပြီးစီးပါပြီ',
+              `Payments +${result.paymentOrdersAdded}/~${result.paymentOrdersUpdated} · Orders +${result.gameOrdersAdded}/~${result.gameOrdersUpdated} · Daily ${result.dailyRows} days`
+            );
+          }
+        }
+      } catch (err) {
+        if (!useBridge && err instanceof Error && err.message === 'SHEETS_TOKEN_EXPIRED') {
+          setSheetHasToken(false);
+          setSheetConnectedEmail(null);
+          setSheetLastError('Google Sheets session သက်တမ်းကုန်ဆုံးပါပြီ — Always-On Bridge ချိတ်ထားပါက ပြန်ဝင်စရာမလိုပါ။');
+          if (!silent) {
+            playErrorSound();
+            onToast(
+              'error',
+              'Google Sheets ချိတ်ဆက်မှု သက်တမ်းကုန်ဆုံးပါပြီ — ပြန်လည် ချိတ်ဆက်ပေးပါ။'
+            );
+          }
+        } else {
+          const msg = err instanceof Error ? err.message : 'Google Sheets Sync မအောင်မြင်ပါ';
+          setSheetLastError(msg);
+          if (!silent) {
+            playErrorSound();
+            onToast('error', 'Google Sheets Sync မအောင်မြင်ပါ', msg);
+          }
+          if ((useBridge || cfg?.autoSyncEnabled) && (useBridge || getCachedSheetsToken())) {
+            sheetRetryTimerRef.current = window.setTimeout(() => {
+              void executeLiveSheetSync({ silent: true, force: true });
+            }, 15000);
+          }
+        }
+      } finally {
+        sheetInFlightRef.current = false;
+        setSheetSyncing(false);
+        if (sheetPendingResyncRef.current && (bridgeStatusRef.current.configured || getCachedSheetsToken())) {
+          sheetPendingResyncRef.current = false;
+          window.setTimeout(() => {
+            void executeLiveSheetSync({ silent: true });
+          }, 1500);
+        }
+      }
+    },
+    [adminProfile, firebaseUser?.uid, onToast]
+  );
+
+  // Persistent Real-Time Google Sheets Auto-Sync mounted at Admin Console root (works across ALL tabs!)
+  const liveSyncSignature = useMemo(
+    () =>
+      buildLiveSyncSignature({
+        spreadsheetId: bridgeStatus.configured ? 'bridge' : sheetConfig?.spreadsheetId,
+        transactions: dashboard?.transactions ?? [],
+        orders: dashboard?.orders ?? [],
+        users: dashboard?.users ?? [],
+        gamesCatalog,
+      }),
+    [
+      bridgeStatus.configured,
+      sheetConfig?.spreadsheetId,
+      dashboard?.transactions,
+      dashboard?.orders,
+      dashboard?.users,
+      gamesCatalog,
+    ]
+  );
+
+  useEffect(() => {
+    const canAutoViaBridge = bridgeStatus.configured;
+    const canAutoViaOAuth =
+      sheetHasToken && Boolean(sheetConfig?.autoSyncEnabled) && Boolean(sheetConfig?.spreadsheetId);
+
+    if (
+      !isAdmin ||
+      !passcodeUnlocked ||
+      adminProfile?.role !== 'owner' ||
+      !dashboard ||
+      (!canAutoViaBridge && !canAutoViaOAuth)
+    ) {
+      return;
+    }
+    if (liveSyncSignature === sheetSyncedSigRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void executeLiveSheetSync({ silent: true });
+    }, 3000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isAdmin,
+    passcodeUnlocked,
+    adminProfile?.role,
+    bridgeStatus.configured,
+    sheetHasToken,
+    sheetConfig?.autoSyncEnabled,
+    sheetConfig?.spreadsheetId,
+    dashboard,
+    liveSyncSignature,
+    executeLiveSheetSync,
+  ]);
+
+  const handleSaveSheetsBridge = async (webhookUrl: string, secret: string): Promise<boolean> => {
+    setBridgeSaving(true);
+    setSheetLastError(null);
+    try {
+      const next = await saveSheetsBridgeConfig({ webhookUrl, secret });
+      setBridgeStatus(next);
+      bridgeStatusRef.current = next;
+      sheetSyncedSigRef.current = '';
+      playTopUpSuccessSound();
+      onToast(
+        'success',
+        '24/7 Always-On Sheets Bridge ချိတ်ဆက်ပြီးပါပြီ!',
+        'ယခုမှစ၍ Google Sign-In ထပ်နှိပ်စရာ မလိုတော့ပါ။'
+      );
+      window.setTimeout(() => {
+        void executeLiveSheetSync({ silent: false, force: true });
+      }, 400);
+      return true;
+    } catch (err) {
+      playErrorSound();
+      const msg = err instanceof Error ? err.message : 'Sheets Bridge ချိတ်ဆက်၍မရပါ။';
+      setSheetLastError(msg);
+      onToast('error', msg);
+      return false;
+    } finally {
+      setBridgeSaving(false);
+    }
+  };
+
+  const handleRemoveSheetsBridge = async () => {
+    try {
+      const next = await removeSheetsBridgeConfig();
+      setBridgeStatus(next);
+      bridgeStatusRef.current = next;
+      playNotificationSound();
+      onToast('info', 'Always-On Sheets Bridge ကို ဖြုတ်လိုက်ပါပြီ');
+    } catch (err) {
+      playErrorSound();
+      onToast('error', err instanceof Error ? err.message : 'ဖြုတ်၍မရပါ');
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (sheetRetryTimerRef.current) {
+        window.clearTimeout(sheetRetryTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleConnectGoogleSheets = async () => {
+    setSheetConnecting(true);
+    setSheetLastError(null);
+    try {
+      const res = await connectGoogleSheetsAccount();
+      setSheetConnectedEmail(res.email);
+      setSheetHasToken(true);
+      sheetSyncedSigRef.current = ''; // Force immediate catch-up sync if Auto-Sync is ON
+      playTopUpSuccessSound();
+      onToast('success', 'Google Sheets ချိတ်ဆက်မှု အောင်မြင်ပါသည်', res.email);
+      if (sheetConfigRef.current?.autoSyncEnabled && sheetConfigRef.current?.spreadsheetId) {
+        window.setTimeout(() => {
+          void executeLiveSheetSync({ silent: false, force: true });
+        }, 600);
+      }
+    } catch (err) {
+      playErrorSound();
+      onToast(
+        'error',
+        'Google Sheets ချိတ်ဆက်၍မရပါ',
+        err instanceof Error ? err.message : 'Pop-up ခွင့်ပြုပြီး ထပ်မံကြိုးစားကြည့်ပါ။'
+      );
+    } finally {
+      setSheetConnecting(false);
+    }
+  };
+
+  const handleDisconnectGoogleSheets = () => {
+    clearSheetsToken();
+    setSheetHasToken(false);
+    setSheetConnectedEmail(null);
+    playNotificationSound();
+    onToast('info', 'Google Sheets session ကို ယာယီဖြုတ်လိုက်ပါပြီ');
+  };
+
+  const handleCreateMasterSheet = async (title: string) => {
+    const token = getCachedSheetsToken();
+    if (!token) {
+      onToast('error', 'ပထမဆုံး Sign in with Google နှိပ်ပြီး ချိတ်ဆက်ပေးပါ။');
+      return;
+    }
+    setSheetCreating(true);
+    try {
+      const created = await createMasterShopSpreadsheet(token, title);
+      const saved = await saveSheetSyncConfig(
+        {
+          spreadsheetId: created.spreadsheetId,
+          spreadsheetTitle: created.spreadsheetTitle,
+          autoSyncEnabled: true,
+        },
+        firebaseUser?.uid
+      );
+      setSheetConfig(saved);
+      sheetSyncedSigRef.current = '';
+      playTopUpSuccessSound();
+      onToast(
+        'success',
+        '5-Tab Google Sheet ဖိုင်အသစ် ဖန်တီးပြီး Live Auto-Sync ဖွင့်ပြီးပါပြီ',
+        created.spreadsheetTitle
+      );
+      window.setTimeout(() => {
+        void executeLiveSheetSync({ silent: true, force: true });
+      }, 500);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'SHEETS_TOKEN_EXPIRED') {
+        setSheetHasToken(false);
+        setSheetConnectedEmail(null);
+      }
+      playErrorSound();
+      onToast(
+        'error',
+        'Spreadsheet အသစ် ဖန်တီး၍မရပါ',
+        err instanceof Error ? err.message : 'ထပ်မံကြိုးစားကြည့်ပါ။'
+      );
+    } finally {
+      setSheetCreating(false);
+    }
+  };
+
+  const handleLinkExistingSheet = async (spreadsheetId: string) => {
+    setSheetSavingLink(true);
+    try {
+      const saved = await saveSheetSyncConfig(
+        {
+          spreadsheetId,
+          spreadsheetTitle: sheetConfig?.spreadsheetTitle || 'HJN GAME SHOP - Daily Records',
+          autoSyncEnabled: sheetConfig?.autoSyncEnabled ?? false,
+        },
+        firebaseUser?.uid
+      );
+      setSheetConfig(saved);
+      sheetSyncedSigRef.current = '';
+      playTopUpSuccessSound();
+      onToast('success', 'Google Sheet ချိတ်ဆက်သိမ်းဆည်းပြီးပါပြီ');
+    } catch (err) {
+      playErrorSound();
+      onToast('error', err instanceof Error ? err.message : 'သိမ်းဆည်း၍မရပါ');
+    } finally {
+      setSheetSavingLink(false);
+    }
+  };
+
+  const handleToggleSheetAutoSync = async (enable: boolean) => {
+    if (!sheetConfig) return;
+    try {
+      const saved = await saveSheetSyncConfig(
+        { ...sheetConfig, autoSyncEnabled: enable },
+        firebaseUser?.uid
+      );
+      setSheetConfig(saved);
+      if (enable) {
+        sheetSyncedSigRef.current = '';
+        playTopUpSuccessSound();
+        onToast('success', 'Real-Time Live Auto-Record ကို ဖွင့်လိုက်ပါပြီ');
+        if (sheetHasToken) {
+          void executeLiveSheetSync({ silent: false, force: true });
+        }
+      } else {
+        playNotificationSound();
+        onToast('info', 'Auto-Record ကို ပိတ်ထားလိုက်ပါပြီ');
+      }
+    } catch {
+      onToast('error', 'Setting ပြောင်းလဲ၍မရပါ');
+    }
+  };
 
   // Automatically execute Telegram Bot inline button actions strictly scoped to the signed-in Admin's role
   useEffect(() => {
@@ -2645,7 +3195,40 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          {activeRole === 'owner' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('sheets')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-black/15 hover:bg-black/25 text-[11px] font-bold text-[#06070A] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              title="Open Google Sheets Live Sync"
+            >
+              {sheetSyncing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    bridgeStatus.configured || (sheetHasToken && sheetConfig?.autoSyncEnabled)
+                      ? 'bg-emerald-700 animate-pulse'
+                      : sheetConfig?.autoSyncEnabled
+                      ? 'bg-amber-700'
+                      : 'bg-black/40'
+                  }`}
+                />
+              )}
+              <span className="hidden md:inline">
+                {sheetSyncing
+                  ? 'Sheets Syncing'
+                  : bridgeStatus.configured
+                  ? 'Sheets 24/7'
+                  : sheetHasToken && sheetConfig?.autoSyncEnabled
+                  ? 'Sheets Live'
+                  : sheetConfig?.autoSyncEnabled
+                  ? 'Sheets Setup'
+                  : 'Sheets'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void loadDashboard()}
@@ -3393,13 +3976,36 @@ export const AdminView: React.FC<AdminViewProps> = ({
         />
       )}
 
-      {/* Sub-Page 10B: Google Sheets Daily Auto-Record */}
+      {/* Sub-Page 10B: Google Sheets & Firebase Live Auto-Record */}
       {activeTab === 'sheets' && (
         <AdminGoogleSheetsTab
-          adminUid={firebaseUser?.uid}
-          transactions={dashboard?.transactions ?? []}
-          orders={dashboard?.orders ?? []}
-          users={dashboard?.users ?? []}
+          config={sheetConfig}
+          loadingConfig={loadingSheetConfig}
+          connectedEmail={sheetConnectedEmail}
+          hasToken={sheetHasToken}
+          connecting={sheetConnecting}
+          creating={sheetCreating}
+          syncing={sheetSyncing}
+          savingLink={sheetSavingLink}
+          lastError={sheetLastError}
+          lastResult={sheetLastResult}
+          firestoreDailyCount={firestoreDailyRecords.length}
+          dailySaving={dailySaving}
+          liveDailyRecords={liveLedger.dailyRecords}
+          gameSummaries={liveLedger.gameSummaries}
+          transactionsCount={dashboard?.transactions.length ?? 0}
+          ordersCount={dashboard?.orders.length ?? 0}
+          usersCount={dashboard?.users.length ?? 0}
+          bridgeStatus={bridgeStatus}
+          bridgeSaving={bridgeSaving}
+          onSaveBridge={handleSaveSheetsBridge}
+          onRemoveBridge={handleRemoveSheetsBridge}
+          onConnectGoogle={handleConnectGoogleSheets}
+          onDisconnectGoogle={handleDisconnectGoogleSheets}
+          onCreateSpreadsheet={handleCreateMasterSheet}
+          onLinkExistingSheet={handleLinkExistingSheet}
+          onToggleAutoSync={handleToggleSheetAutoSync}
+          onSyncNow={() => executeLiveSheetSync({ silent: false, force: true })}
           onToast={onToast}
         />
       )}

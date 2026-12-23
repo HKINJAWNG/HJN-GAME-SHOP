@@ -23,8 +23,6 @@ import {
   Gift,
   Trash2,
   FileText,
-  Eye,
-  EyeOff,
   Loader2,
   AlertCircle,
   CheckCircle2,
@@ -34,10 +32,10 @@ import {
 } from 'lucide-react';
 import { getDefaultSupportChannels } from '../services/firestoreShopService';
 import {
-  changePasswordWithOldPassword,
-  fetchPasswordStatus,
   fetchPurchasePinStatus,
+  requestPurchasePinChangeOtp,
   setPurchasePin,
+  verifyPurchasePinChangeOtp,
 } from '../services/authResetService';
 import {
   SupportChannelConfig,
@@ -85,25 +83,16 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showPasswordPanel, setShowPasswordPanel] = useState(false);
 
-  // Verified password state
-  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
-  const [loadingPwStatus, setLoadingPwStatus] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showCurrentPw, setShowCurrentPw] = useState(false);
-  const [showNewPw, setShowNewPw] = useState(false);
-  const [showConfirmPw, setShowConfirmPw] = useState(false);
-  const [pwSubmitting, setPwSubmitting] = useState(false);
-  const [pwError, setPwError] = useState('');
-  const [pwSuccess, setPwSuccess] = useState('');
-
-  // 6-Digit Purchase PIN state
+  // 6-Digit Purchase PIN state (requires Gmail OTP verification when changing an existing PIN)
   const [showPinPanel, setShowPinPanel] = useState(false);
   const [hasPurchasePin, setHasPurchasePin] = useState<boolean | null>(null);
-  const [pinStep, setPinStep] = useState<'current' | 'new' | 'confirm'>('new');
+  const [pinMaskedEmail, setPinMaskedEmail] = useState('');
+  const [pinCooldownSec, setPinCooldownSec] = useState(0);
+  const [pinStep, setPinStep] = useState<'otp_request' | 'otp_verify' | 'new' | 'confirm'>('new');
+  const [pinOtpInput, setPinOtpInput] = useState('');
+  const [pinOtpResendSec, setPinOtpResendSec] = useState(0);
+  const [pinChangeToken, setPinChangeToken] = useState('');
   const [pinValue, setPinValue] = useState('');
-  const [currentPinDraft, setCurrentPinDraft] = useState('');
   const [newPinDraft, setNewPinDraft] = useState('');
   const [pinSubmitting, setPinSubmitting] = useState(false);
   const [pinError, setPinError] = useState('');
@@ -111,38 +100,92 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [pinShakeKey, setPinShakeKey] = useState(0);
 
   useEffect(() => {
+    if (pinCooldownSec <= 0) return;
+    const t = window.setInterval(() => {
+      setPinCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [pinCooldownSec]);
+
+  useEffect(() => {
+    if (pinOtpResendSec <= 0) return;
+    const t = window.setInterval(() => {
+      setPinOtpResendSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [pinOtpResendSec]);
+
+  useEffect(() => {
     if (!account || activeTab !== 'security') return;
     let active = true;
-    setLoadingPwStatus(true);
-    void Promise.all([fetchPasswordStatus(), fetchPurchasePinStatus()])
-      .then(([pwRes, pinRes]) => {
+    void fetchPurchasePinStatus()
+      .then((pinRes) => {
         if (!active) return;
-        setHasPassword(pwRes.hasPassword);
         setHasPurchasePin(pinRes.hasPin);
+        setPinMaskedEmail(pinRes.maskedEmail || '');
+        setPinCooldownSec(pinRes.cooldownRemainingSeconds || 0);
       })
       .catch(() => {
         if (!active) return;
-        setHasPassword(null);
         setHasPurchasePin(null);
-      })
-      .finally(() => {
-        if (active) setLoadingPwStatus(false);
       });
     return () => {
       active = false;
     };
-  }, [account, activeTab, showPasswordPanel, showPinPanel]);
+  }, [account, activeTab, showPinPanel]);
+
+  const handleRequestPinChangeOtp = async () => {
+    if (pinSubmitting || pinOtpResendSec > 0) return;
+    setPinError('');
+    setPinSuccess('');
+    setPinSubmitting(true);
+    try {
+      const res = await requestPurchasePinChangeOtp();
+      setPinMaskedEmail(res.maskedEmail);
+      setPinOtpResendSec(res.resendAfterSeconds || 60);
+      setPinOtpInput('');
+      setPinStep('otp_verify');
+      setPinSuccess(`Gmail (${res.maskedEmail}) ထံသို့ ဂဏန်း ၆ လုံး Verification Code ပေးပို့ပြီးပါပြီ။`);
+      playTopUpSuccessSound();
+    } catch (err) {
+      playErrorSound();
+      setPinError(err instanceof Error ? err.message : 'Gmail Verification Code ပို့ဆောင်၍ မရပါ။');
+    } finally {
+      setPinSubmitting(false);
+    }
+  };
+
+  const handleVerifyPinChangeOtp = async () => {
+    if (pinSubmitting) return;
+    const clean = pinOtpInput.replace(/\D/g, '');
+    if (clean.length !== 6) {
+      playErrorSound();
+      setPinError('Gmail Inbox ထဲရောက်လာသော ဂဏန်း ၆ လုံး Code ထည့်သွင်းပါ။');
+      return;
+    }
+    setPinError('');
+    setPinSuccess('');
+    setPinSubmitting(true);
+    try {
+      const res = await verifyPurchasePinChangeOtp(clean);
+      setPinChangeToken(res.pinChangeToken);
+      setPinValue('');
+      setNewPinDraft('');
+      setPinStep('new');
+      setPinSuccess('Gmail Verification အတည်ပြုပြီးပါပြီ။ Purchase PIN အသစ် သတ်မှတ်ပါ။');
+      playTopUpSuccessSound();
+    } catch (err) {
+      playErrorSound();
+      setPinError(err instanceof Error ? err.message : 'Gmail Verification Code မှားယွင်းနေပါသည်။');
+    } finally {
+      setPinSubmitting(false);
+    }
+  };
 
   const handleAccountPinComplete = async (entered: string) => {
     if (pinSubmitting) return;
     setPinError('');
     setPinSuccess('');
-    if (pinStep === 'current') {
-      setCurrentPinDraft(entered);
-      setPinValue('');
-      setPinStep('new');
-      return;
-    }
     if (pinStep === 'new') {
       setNewPinDraft(entered);
       setPinValue('');
@@ -158,26 +201,29 @@ export const AccountView: React.FC<AccountViewProps> = ({
     }
     setPinSubmitting(true);
     try {
-      await setPurchasePin({
+      const res = await setPurchasePin({
         pin: newPinDraft,
         confirmPin: entered,
-        ...(hasPurchasePin && currentPinDraft ? { currentPin: currentPinDraft } : {}),
+        ...(hasPurchasePin && pinChangeToken ? { pinChangeToken } : {}),
       });
       playTopUpSuccessSound();
       setHasPurchasePin(true);
+      setPinCooldownSec(res.cooldownRemainingSeconds || 600);
       setPinSuccess('6-Digit Purchase PIN ကို လုံခြုံစွာ သိမ်းဆည်းပြီးပါပြီ။');
       setPinValue('');
-      setCurrentPinDraft('');
       setNewPinDraft('');
-      setPinStep('current');
+      setPinChangeToken('');
+      setPinOtpInput('');
+      setPinStep('otp_request');
     } catch (err) {
       playErrorSound();
       setPinShakeKey((k) => k + 1);
       setPinValue('');
-      setPinError(err instanceof Error ? err.message : 'Purchase PIN ပြောင်းလဲ၍ မရပါ။');
-      if (err instanceof Error && err.message.includes('လက်ရှိ Purchase PIN')) {
-        setPinStep('current');
-        setCurrentPinDraft('');
+      const msg = err instanceof Error ? err.message : 'Purchase PIN ပြောင်းလဲ၍ မရပါ။';
+      setPinError(msg);
+      if (msg.includes('Gmail Verification')) {
+        setPinStep('otp_request');
+        setPinChangeToken('');
         setNewPinDraft('');
       }
     } finally {
@@ -187,7 +233,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   if (loadingUserData && !account) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4" aria-busy="true">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-4" aria-busy="true">
         <div className="h-44 rounded-[24px] apple-glass-surface border border-white/[0.12] p-5 space-y-4">
           <div className="h-4 w-32 rounded-lg bg-white/10" />
           <div className="h-8 w-44 rounded-lg bg-white/10" />
@@ -205,7 +251,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   if (!account) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-6 pb-24">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-6 pb-36">
         <div className="p-6 rounded-[24px] apple-glass-surface border border-white/[0.14] text-center space-y-4">
           <div className="w-12 h-12 mx-auto rounded-2xl apple-glass-yellow text-[#06070A] flex items-center justify-center">
             <UserPlus className="w-6 h-6" />
@@ -242,54 +288,6 @@ export const AccountView: React.FC<AccountViewProps> = ({
     }
   };
 
-  const handleVerifiedPasswordChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwError('');
-    setPwSuccess('');
-
-    if (!currentPassword) {
-      playErrorSound();
-      setPwError('အရင် Password ကို ထည့်သွင်းပေးပါ။');
-      return;
-    }
-    if (newPassword.length < 6) {
-      playErrorSound();
-      setPwError('Password အသစ်သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      playErrorSound();
-      setPwError('Password အသစ်နှင့် Confirm Password တူညီမှု မရှိပါ။');
-      return;
-    }
-
-    setPwSubmitting(true);
-    try {
-      await changePasswordWithOldPassword({
-        currentPassword,
-        newPassword,
-        confirmPassword,
-      });
-      playTopUpSuccessSound();
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPwSuccess('Password အသစ်ကို လုံခြုံစွာ ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ။');
-      onCopySuccess?.('Password ပြောင်းလဲမှု အောင်မြင်ပါသည်');
-    } catch (err) {
-      playErrorSound();
-      const errorWithCode = err as Error & { code?: string };
-      if (errorWithCode.code === 'NO_PASSWORD_SET') {
-        setHasPassword(false);
-      }
-      setPwError(
-        err instanceof Error ? err.message : 'Password ပြောင်းလဲရာတွင် အမှားရှိနေပါသည်။'
-      );
-    } finally {
-      setPwSubmitting(false);
-    }
-  };
-
   const renderContactIcon = (iconType: SupportChannelIconType | string) => {
     if (iconType === 'phone') return <Phone className="w-4 h-4 text-[#FACC15]" />;
     if (iconType === 'viber' || iconType === 'messenger') {
@@ -306,7 +304,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const vip = getVipTierInfo(effectiveTotalSpent);
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-5">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-5">
       {/* Apple Yellow Glass MEMBER CARD */}
       <div className="relative overflow-hidden rounded-[24px] p-5 apple-glass-yellow text-[#06070A]">
         <div
@@ -654,8 +652,6 @@ export const AccountView: React.FC<AccountViewProps> = ({
               type="button"
               onClick={() => {
                 setShowPasswordPanel((prev) => !prev);
-                setPwError('');
-                setPwSuccess('');
               }}
               className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
             >
@@ -664,7 +660,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 <div>
                   <div className="text-xs font-semibold text-[#F8FAFC]">Password စီမံရန်</div>
                   <div className="text-[11px] text-[#94A3B8]">
-                    အရင် Password ထည့်သွင်းအတည်ပြုပြီးမှသာ ပြောင်းလဲနိုင်ပါသည်
+                    Gmail OTP Verification Code ဖြင့်သာ ပြောင်းလဲနိုင်ပါသည်
                   </div>
                 </div>
               </div>
@@ -676,177 +672,25 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </button>
 
             {showPasswordPanel && (
-              <div className="p-5 space-y-4 apple-glass-panel">
-                {loadingPwStatus ? (
-                  <div className="flex items-center gap-2 text-xs text-[#FACC15] py-2">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Password အခြေအနေ စစ်ဆေးနေပါသည်...</span>
+              <div className="p-5 space-y-3.5 apple-glass-panel">
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-yellow-400/30 space-y-1.5">
+                  <div className="text-xs font-bold text-[#FACC15]">
+                    Gmail OTP Verification လိုအပ်ပါသည်
                   </div>
-                ) : hasPassword === false ? (
-                  <div className="space-y-3">
-                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-yellow-400/30 space-y-1.5">
-                      <div className="text-xs font-bold text-[#FACC15]">
-                        Password မသတ်မှတ်ရသေးပါ
-                      </div>
-                      <p className="text-[11px] text-[#CBD5E1] leading-relaxed">
-                        လုံခြုံရေးအရ Password တိုက်ရိုက်ပြောင်းလဲခွင့် မပြုပါ။ Email OTP
-                        Verification Code ဖြင့် အတည်ပြုပြီးမှသာ Password အသစ် သတ်မှတ်နိုင်ပါမည်။
-                      </p>
-                    </div>
-                    {onOpenForgotPassword && (
-                      <button
-                        type="button"
-                        onClick={onOpenForgotPassword}
-                        className="w-full py-2.5 px-4 rounded-2xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
-                      >
-                        Forget Password? (Email OTP ဖြင့် Password သတ်မှတ်မည်)
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <form onSubmit={handleVerifiedPasswordChange} className="space-y-3">
-                    <div>
-                      <label
-                        htmlFor="acc-current-pw"
-                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
-                      >
-                        အရင် Password (Current Password)
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="acc-current-pw"
-                          type={showCurrentPw ? 'text' : 'password'}
-                          autoComplete="current-password"
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder="အရင် Password ကို ထည့်သွင်းပါ"
-                          className="w-full pl-3.5 pr-10 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.12] focus:border-[#FACC15] text-xs sm:text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none transition-all"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowCurrentPw((v) => !v)}
-                          aria-label={showCurrentPw ? 'Hide password' : 'Show password'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#CBD5E1] cursor-pointer"
-                        >
-                          {showCurrentPw ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="acc-new-pw"
-                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
-                      >
-                        Password အသစ် (New Password)
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="acc-new-pw"
-                          type={showNewPw ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Password အသစ် (အနည်းဆုံး ၆ လုံး)"
-                          className="w-full pl-3.5 pr-10 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.12] focus:border-[#FACC15] text-xs sm:text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none transition-all"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowNewPw((v) => !v)}
-                          aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#CBD5E1] cursor-pointer"
-                        >
-                          {showNewPw ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="acc-confirm-pw"
-                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
-                      >
-                        Confirm Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="acc-confirm-pw"
-                          type={showConfirmPw ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Password အသစ် ထပ်မံထည့်ပါ"
-                          className="w-full pl-3.5 pr-10 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.12] focus:border-[#FACC15] text-xs sm:text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none transition-all"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowConfirmPw((v) => !v)}
-                          aria-label={
-                            showConfirmPw ? 'Hide confirm password' : 'Show confirm password'
-                          }
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#CBD5E1] cursor-pointer"
-                        >
-                          {showConfirmPw ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {pwError && (
-                      <div
-                        role="alert"
-                        className="flex items-start gap-2 p-3 rounded-2xl bg-red-500/12 border border-red-500/30 text-xs text-red-300"
-                      >
-                        <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
-                        <span>{pwError}</span>
-                      </div>
-                    )}
-
-                    {pwSuccess && (
-                      <div className="flex items-start gap-2 p-3 rounded-2xl bg-emerald-500/12 border border-emerald-500/30 text-xs text-emerald-300">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
-                        <span>{pwSuccess}</span>
-                      </div>
-                    )}
-
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-                      <button
-                        type="submit"
-                        disabled={pwSubmitting}
-                        className="flex-1 py-2.5 px-4 rounded-2xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
-                      >
-                        {pwSubmitting ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>စစ်ဆေးနေသည်...</span>
-                          </>
-                        ) : (
-                          <span>Confirm Change</span>
-                        )}
-                      </button>
-
-                      {onOpenForgotPassword && (
-                        <button
-                          type="button"
-                          onClick={onOpenForgotPassword}
-                          className="py-2.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-[#FACC15] cursor-pointer whitespace-nowrap"
-                        >
-                          Forget Password? (Email OTP)
-                        </button>
-                      )}
-                    </div>
-                  </form>
+                  <p className="text-[11px] text-[#CBD5E1] leading-relaxed">
+                    လုံခြုံရေးအရ Password ပြောင်းလဲလိုပါက{' '}
+                    <strong className="text-[#F8FAFC]">{account.email}</strong> ထံသို့
+                    ဂဏန်း ၆ လုံး Verification Code ပေးပို့အတည်ပြုပြီးမှသာ အသစ်ပြောင်းလဲနိုင်ပါမည်။
+                  </p>
+                </div>
+                {onOpenForgotPassword && (
+                  <button
+                    type="button"
+                    onClick={onOpenForgotPassword}
+                    className="apple-press w-full py-3 px-4 rounded-2xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
+                  >
+                    Gmail OTP ဖြင့် Password ပြောင်းလဲမည်
+                  </button>
                 )}
               </div>
             )}
@@ -859,9 +703,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 setPinError('');
                 setPinSuccess('');
                 setPinValue('');
-                setCurrentPinDraft('');
                 setNewPinDraft('');
-                setPinStep(hasPurchasePin ? 'current' : 'new');
+                setPinOtpInput('');
+                setPinChangeToken('');
+                setPinStep(hasPurchasePin ? 'otp_request' : 'new');
               }}
               className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
             >
@@ -872,7 +717,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     6-Digit Purchase PIN {hasPurchasePin ? '· Active' : '· Not Set'}
                   </div>
                   <div className="text-[11px] text-[#94A3B8]">
-                    ပစ္စည်းဝယ်ယူတိုင်း နှိပ်ရမည့် ဂဏန်း ၆ လုံး လုံခြုံရေး PIN
+                    {hasPurchasePin
+                      ? 'ပြောင်းလဲလိုပါက Gmail OTP Verification ဖြင့်သာ ပြောင်းလဲနိုင်ပါသည်'
+                      : 'ပစ္စည်းဝယ်ယူတိုင်း နှိပ်ရမည့် ဂဏန်း ၆ လုံး လုံခြုံရေး PIN'}
                   </div>
                 </div>
               </div>
@@ -885,77 +732,181 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
             {showPinPanel && (
               <div className="p-5 space-y-3.5 apple-glass-panel">
-                <p className="text-[11px] text-[#CBD5E1] text-center leading-relaxed">
-                  <strong>Purchase PIN</strong> သည် ပစ္စည်းဝယ်တိုင်း နှိပ်ရမည့် ဂဏန်း ၆ လုံး ဖြစ်ပြီး{' '}
-                  <strong>Account Password နှင့် မတူပါ</strong>။
-                  <br />
-                  {pinStep === 'current'
-                    ? 'လက်ရှိ ဂဏန်း ၆ လုံး Purchase PIN ကို နှိပ်ပါ။'
-                    : pinStep === 'new'
-                    ? 'Purchase PIN အသစ် ဂဏန်း ၆ လုံး သတ်မှတ်ပါ။'
-                    : 'အတည်ပြုရန် တူညီသော ဂဏန်း ၆ လုံး ထပ်မံနှိပ်ပါ။'}
-                </p>
+                {pinStep === 'otp_request' && (
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-yellow-400/30 space-y-1.5">
+                      <div className="text-xs font-bold text-[#FACC15]">
+                        Gmail OTP ဖြင့်သာ Purchase PIN ပြောင်းလဲနိုင်ပါသည်
+                      </div>
+                      <p className="text-[11px] text-[#CBD5E1] leading-relaxed">
+                        လုံခြုံရေးအရ Purchase PIN ကို မကြာခဏ ပြောင်းလဲခွင့် မပြုပါ။ ပြောင်းလဲရန်{' '}
+                        <strong className="text-[#F8FAFC]">{pinMaskedEmail || account.email}</strong>{' '}
+                        ထံသို့ ဂဏန်း ၆ လုံး Verification Code ပေးပို့အတည်ပြုပေးပါမည်။
+                      </p>
+                    </div>
 
-                <PinPad
-                  compact
-                  length={6}
-                  value={pinValue}
-                  onChange={(val) => {
-                    setPinValue(val);
-                    if (pinError) setPinError('');
-                  }}
-                  autoSubmit
-                  onComplete={(val) => void handleAccountPinComplete(val)}
-                  loading={pinSubmitting}
-                  error={pinError}
-                  shakeKey={pinShakeKey}
-                  showDigits={pinStep === 'new'}
-                />
+                    {pinCooldownSec > 0 && (
+                      <div className="p-3 rounded-xl bg-white/[0.05] border border-white/[0.1] text-center text-xs text-[#FACC15] font-mono tabular-nums">
+                        နောက်တစ်ကြိမ် ပြောင်းလဲရန် စောင့်ဆိုင်းချိန်: {Math.floor(pinCooldownSec / 60)}:
+                        {String(pinCooldownSec % 60).padStart(2, '0')}
+                      </div>
+                    )}
 
-                {pinSuccess && (
-                  <div className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs text-emerald-300">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{pinSuccess}</span>
+                    {pinError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 p-3 rounded-2xl bg-red-500/12 border border-red-500/30 text-xs text-red-300"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+                        <span>{pinError}</span>
+                      </div>
+                    )}
+
+                    {pinSuccess && (
+                      <div className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{pinSuccess}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={pinSubmitting || pinCooldownSec > 0}
+                      onClick={() => void handleRequestPinChangeOtp()}
+                      className="apple-press w-full py-3 px-4 rounded-2xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer disabled:opacity-55 flex items-center justify-center gap-2"
+                    >
+                      {pinSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Gmail သို့ Code ပို့နေပါသည်...</span>
+                        </>
+                      ) : (
+                        <span>Gmail Verification Code ပို့မည်</span>
+                      )}
+                    </button>
                   </div>
                 )}
 
-                {pinStep !== (hasPurchasePin ? 'current' : 'new') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPinStep(hasPurchasePin ? 'current' : 'new');
-                      setPinValue('');
-                      setCurrentPinDraft('');
-                      setNewPinDraft('');
-                      setPinError('');
-                    }}
-                    className="w-full text-[11px] text-[#94A3B8] hover:text-white underline cursor-pointer"
-                  >
-                    အစမှ ပြန်စမည်
-                  </button>
+                {pinStep === 'otp_verify' && (
+                  <div className="space-y-3">
+                    <p className="text-[11px] text-[#CBD5E1] text-center leading-relaxed">
+                      <strong className="text-[#F8FAFC]">{pinMaskedEmail || account.email}</strong> Inbox ထဲသို့ ပို့ထားသော ဂဏန်း ၆ လုံး Verification Code ကို ရိုက်ထည့်ပါ (Spam folder ကိုပါ စစ်ဆေးပါ)။
+                    </p>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pinOtpInput}
+                      onChange={(e) => {
+                        setPinOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                        setPinError('');
+                      }}
+                      placeholder="000000"
+                      className="w-full py-3 px-4 rounded-2xl bg-black/45 border border-white/[0.16] focus:border-[#FACC15] text-center font-mono text-xl font-bold tracking-[0.35em] text-[#F8FAFC] focus:outline-none tabular-nums"
+                    />
+                    {pinError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 p-3 rounded-2xl bg-red-500/12 border border-red-500/30 text-xs text-red-300"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+                        <span>{pinError}</span>
+                      </div>
+                    )}
+                    {pinSuccess && (
+                      <div className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{pinSuccess}</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      disabled={pinSubmitting || pinOtpInput.length !== 6}
+                      onClick={() => void handleVerifyPinChangeOtp()}
+                      className="apple-press w-full py-3 rounded-2xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer disabled:opacity-55 flex items-center justify-center gap-2"
+                    >
+                      {pinSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>စစ်ဆေးနေပါသည်...</span>
+                        </>
+                      ) : (
+                        <span>Code အတည်ပြုမည်</span>
+                      )}
+                    </button>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <button
+                        type="button"
+                        disabled={pinOtpResendSec > 0 || pinSubmitting}
+                        onClick={() => void handleRequestPinChangeOtp()}
+                        className="text-[#FACC15] font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {pinOtpResendSec > 0 ? `Resend (${pinOtpResendSec}s)` : 'Code ထပ်ပို့မည်'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinStep('otp_request');
+                          setPinError('');
+                          setPinSuccess('');
+                        }}
+                        className="text-[#94A3B8] hover:text-white cursor-pointer"
+                      >
+                        ပယ်ဖျက်မည်
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(pinStep === 'new' || pinStep === 'confirm') && (
+                  <>
+                    <p className="text-[11px] text-[#CBD5E1] text-center leading-relaxed">
+                      <strong>Purchase PIN</strong> သည် ပစ္စည်းဝယ်တိုင်း နှိပ်ရမည့် ဂဏန်း ၆ လုံး ဖြစ်ပြီး{' '}
+                      <strong>Account Password နှင့် မတူပါ</strong>။
+                      <br />
+                      {pinStep === 'new'
+                        ? 'Purchase PIN အသစ် ဂဏန်း ၆ လုံး သတ်မှတ်ပါ။'
+                        : 'အတည်ပြုရန် တူညီသော ဂဏန်း ၆ လုံး ထပ်မံနှိပ်ပါ။'}
+                    </p>
+
+                    <PinPad
+                      compact
+                      length={6}
+                      value={pinValue}
+                      onChange={(val) => {
+                        setPinValue(val);
+                        if (pinError) setPinError('');
+                      }}
+                      autoSubmit
+                      onComplete={(val) => void handleAccountPinComplete(val)}
+                      loading={pinSubmitting}
+                      error={pinError}
+                      shakeKey={pinShakeKey}
+                      showDigits={pinStep === 'new'}
+                    />
+
+                    {pinSuccess && (
+                      <div className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{pinSuccess}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPinStep(hasPurchasePin ? 'otp_request' : 'new');
+                        setPinValue('');
+                        setNewPinDraft('');
+                        setPinError('');
+                      }}
+                      className="w-full text-[11px] text-[#94A3B8] hover:text-white underline cursor-pointer"
+                    >
+                      အစမှ ပြန်စမည်
+                    </button>
+                  </>
                 )}
               </div>
-            )}
-
-            {onOpenForgotPassword && (
-              <button
-                type="button"
-                onClick={onOpenForgotPassword}
-                className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <KeyRound className="w-4 h-4 text-[#FACC15] shrink-0" />
-                  <div>
-                    <div className="text-xs font-semibold text-[#FACC15]">
-                      Forget Password? (Instant Reset Code)
-                    </div>
-                    <div className="text-[11px] text-[#94A3B8]">
-                      အရင် Password မမှတ်မိပါက Interface Verification Code ဖြင့် ပြောင်းလဲရန်
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#FACC15] shrink-0" />
-              </button>
             )}
           </div>
 

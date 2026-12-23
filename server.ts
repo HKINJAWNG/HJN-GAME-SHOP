@@ -325,6 +325,13 @@ interface ShopDatabase {
   submittedTopUpRefs?: Record<string, StoredTopUpRef>;
   soGameShopUrl?: string;
   soGameShopUrlUpdatedAt?: string;
+  sheetsBridge?: {
+    webhookUrl: string;
+    secret: string;
+    updatedAt: string;
+    lastSyncedAt?: string;
+    lastError?: string;
+  };
 }
 
 interface PendingOtpEntry {
@@ -336,7 +343,15 @@ interface PendingOtpEntry {
 }
 
 const pendingResetOtps = new Map<string, PendingOtpEntry>();
+const pendingSignupOtps = new Map<string, PendingOtpEntry>();
+const pendingPinChangeOtps = new Map<string, PendingOtpEntry>();
 const consumedResetTokens = new Map<string, number>();
+const consumedPinChangeTokens = new Map<string, number>();
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const PIN_CHANGE_COOLDOWN_MS = 10 * 60 * 1000;
 
 const consumedCapturedChallenges = new Map<string, number>();
 const pendingAdminPasscodeOtps = new Map<string, PendingOtpEntry>();
@@ -1116,17 +1131,167 @@ async function createServer() {
     });
   });
 
-  // --- FORGOT PASSWORD + IN-INTERFACE CODE / EMAIL VERIFICATION APIs ---
+  // --- STRICT GMAIL OTP VERIFICATION APIs (SIGNUP, PASSWORD RESET & PURCHASE PIN CHANGE) ---
+  // Helper: Send 6-digit OTP strictly via Gmail/SMTP/Resend (NEVER returns OTP in response JSON)
+  app.post('/api/auth/signup/request-email-otp', async (req, res) => {
+    const email = cleanStr(req.body?.email, 120).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'မှန်ကန်သော Gmail လိပ်စာ ထည့်သွင်းပေးပါ။' });
+      return;
+    }
+
+    const existing = pendingSignupOtps.get(email);
+    if (existing && Date.now() - existing.requestedAt < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((OTP_RESEND_COOLDOWN_MS - (Date.now() - existing.requestedAt)) / 1000)
+      );
+      res.status(429).json({
+        error: `Gmail Verification Code အသစ်ထပ်တောင်းရန် ${waitSec} စက္ကန့် စောင့်ဆိုင်းပေးပါ။`,
+      });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto.createHash('sha256').update(`signup:${email}:${code}`).digest('hex');
+    pendingSignupOtps.set(email, {
+      email,
+      codeHash,
+      expiresAt: Date.now() + OTP_TTL_MS,
+      attempts: 0,
+      requestedAt: Date.now(),
+    });
+
+    const mailResult = await sendSixDigitOtpEmail({
+      to: email,
+      subject: 'HJN GAME SHOP · Email Verification Code',
+      heading: 'Account Email Verification Code',
+      description:
+        'HJN GAME SHOP အကောင့်သစ် ဖွင့်လှစ်ရန် အောက်ပါ ဂဏန်း ၆ လုံး Verification Code ကို အတည်ပြုထည့်သွင်းပေးပါ။',
+      code,
+    });
+
+    if (!mailResult.sent) {
+      pendingSignupOtps.delete(email);
+      res.status(503).json({
+        code:
+          mailResult.reason === 'unconfigured'
+            ? 'EMAIL_SERVICE_UNCONFIGURED'
+            : mailResult.reason === 'auth_failed'
+            ? 'EMAIL_AUTH_FAILED'
+            : 'EMAIL_SEND_FAILED',
+        error:
+          mailResult.reason === 'unconfigured'
+            ? 'Gmail Verification Code ပို့ဆောင်မှု စနစ် (GMAIL_USER + GMAIL_APP_PASSWORD) မချိတ်ဆက်ရသေးပါ။ ခေတ္တအကြာ ပြန်လည်ကြိုးစားပါ (သို့မဟုတ် Continue with Google ဖြင့် ဝင်ရောက်ပါ)။'
+            : 'Gmail သို့ Verification Code ပို့ဆောင်ရာတွင် အခက်အခဲရှိနေပါသည်။ ခေတ္တစောင့်ပြီး ထပ်မံကြိုးစားပါ။',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      deliveryChannel: mailResult.provider,
+      maskedEmail: maskEmailAddress(email),
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+    });
+  });
+
+  app.post('/api/auth/signup/verify-email-otp', (req, res) => {
+    const email = cleanStr(req.body?.email, 120).toLowerCase();
+    const code = cleanStr(req.body?.code, 12).replace(/\D/g, '');
+
+    if (!email || !/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Gmail Inbox ထဲရောက်လာသော ဂဏန်း ၆ လုံး Code ကို ထည့်သွင်းပါ။' });
+      return;
+    }
+
+    const entry = pendingSignupOtps.get(email);
+    if (!entry) {
+      res.status(400).json({ error: 'Email Verification Code တောင်းဆိုမှု မတွေ့ရှိပါ။ Code အသစ်ပြန်တောင်းပါ။' });
+      return;
+    }
+    if (Date.now() > entry.expiresAt) {
+      pendingSignupOtps.delete(email);
+      res.status(400).json({ error: 'Verification Code သက်တမ်းကုန်ဆုံးသွားပါပြီ။ Code အသစ်ပြန်တောင်းပါ။' });
+      return;
+    }
+    if (entry.attempts >= OTP_MAX_ATTEMPTS) {
+      pendingSignupOtps.delete(email);
+      res.status(429).json({ error: 'Code မှားယွင်းမှု များလွန်းပါသည်။ Code အသစ်ပြန်တောင်းပါ။' });
+      return;
+    }
+
+    const expectedBuf = Buffer.from(entry.codeHash, 'hex');
+    const actualHash = crypto.createHash('sha256').update(`signup:${email}:${code}`).digest('hex');
+    const actualBuf = Buffer.from(actualHash, 'hex');
+    if (actualBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(actualBuf, expectedBuf)) {
+      entry.attempts += 1;
+      res.status(400).json({
+        error: `Gmail Verification Code မှားယွင်းနေပါသည် (ကျန်အကြိမ်: ${Math.max(0, OTP_MAX_ATTEMPTS - entry.attempts)})။`,
+      });
+      return;
+    }
+
+    pendingSignupOtps.delete(email);
+    const emailVerifiedToken = signShortToken({
+      purpose: 'signup_email_verified',
+      email,
+      exp: Date.now() + 20 * 60 * 1000,
+      jti: crypto.randomBytes(12).toString('hex'),
+    });
+    res.json({ ok: true, email, emailVerifiedToken });
+  });
+
+  // Record salted password hash after verified email signup
+  app.post('/api/auth/signup/record-password', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const verified = await verifyFirebaseIdToken(bearerToken);
+    if (!verified?.uid || !verified.email) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const emailVerifiedToken = cleanStr(req.body?.emailVerifiedToken, 600);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const tokenPayload = verifyShortToken<{ email?: string }>(
+      emailVerifiedToken,
+      'signup_email_verified'
+    );
+    const cleanEmail = verified.email.toLowerCase();
+    if (!tokenPayload || tokenPayload.email !== cleanEmail) {
+      res.status(403).json({ error: 'Gmail verification token မမှန်ကန်ပါ။' });
+      return;
+    }
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Password သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။' });
+      return;
+    }
+    const hashed = hashPasscode(password);
+    db.userPasswordHashes = db.userPasswordHashes ?? {};
+    db.userPasswordHashes[cleanEmail] = {
+      salt: hashed.salt,
+      hash: hashed.hash,
+      updatedAt: new Date().toISOString(),
+    };
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  // Forgot Password / Password Change — Strict Gmail OTP ONLY (never returns code in response)
   app.post('/api/auth/request-reset-code', async (req, res) => {
     const email = cleanStr(req.body?.email, 120).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.status(400).json({ error: 'မှန်ကန်သော Email လိပ်စာ ထည့်သွင်းပေးပါ။' });
+      res.status(400).json({ error: 'မှန်ကန်သော Gmail လိပ်စာ ထည့်သွင်းပေးပါ။' });
       return;
     }
 
     const existing = pendingResetOtps.get(email);
-    if (existing && Date.now() - existing.requestedAt < 15_000) {
-      const waitSec = Math.max(1, Math.ceil((15_000 - (Date.now() - existing.requestedAt)) / 1000));
+    if (existing && Date.now() - existing.requestedAt < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((OTP_RESEND_COOLDOWN_MS - (Date.now() - existing.requestedAt)) / 1000)
+      );
       res.status(429).json({
         error: `Code အသစ်ထပ်မံတောင်းရန် ${waitSec} စက္ကန့် စောင့်ဆိုင်းပေးပါ။`,
       });
@@ -1138,7 +1303,7 @@ async function createServer() {
     pendingResetOtps.set(email, {
       email,
       codeHash,
-      expiresAt: Date.now() + 10 * 60 * 1000,
+      expiresAt: Date.now() + OTP_TTL_MS,
       attempts: 0,
       requestedAt: Date.now(),
     });
@@ -1151,23 +1316,29 @@ async function createServer() {
       code,
     });
 
-    if (mailResult.sent) {
-      res.json({
-        ok: true,
-        deliveryChannel: 'smtp',
-        maskedEmail: maskEmailAddress(email),
-        expiresInSeconds: 600,
+    if (!mailResult.sent) {
+      pendingResetOtps.delete(email);
+      res.status(503).json({
+        code:
+          mailResult.reason === 'unconfigured'
+            ? 'EMAIL_SERVICE_UNCONFIGURED'
+            : mailResult.reason === 'auth_failed'
+            ? 'EMAIL_AUTH_FAILED'
+            : 'EMAIL_SEND_FAILED',
+        error:
+          mailResult.reason === 'unconfigured'
+            ? 'Gmail Verification Code ပို့ဆောင်မှု စနစ် (GMAIL_USER + GMAIL_APP_PASSWORD) မချိတ်ဆက်ရသေးပါ။ Admin မှ Server Secrets ထဲတွင် ချိတ်ဆက်ပေးရန် လိုအပ်ပါသည်။'
+            : 'Gmail သို့ Verification Code ပို့ဆောင်ရာတွင် အခက်အခဲရှိနေပါသည်။ ခေတ္တစောင့်ပြီး ထပ်မံကြိုးစားပါ။',
       });
       return;
     }
 
-    // In-interface single-use 6-digit verification code delivery (rate-limited & expiring)
     res.json({
       ok: true,
-      deliveryChannel: 'interface',
+      deliveryChannel: 'smtp',
       maskedEmail: maskEmailAddress(email),
-      expiresInSeconds: 600,
-      resetCode: code,
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
     });
   });
 
@@ -1505,7 +1676,7 @@ async function createServer() {
     res.json({ ok: true, email: cleanEmail });
   });
 
-  // --- USER 6-DIGIT TRANSACTION PURCHASE PIN APIs (Salted scrypt hash + Rate limiting) ---
+  // --- USER 6-DIGIT TRANSACTION PURCHASE PIN APIs (Gmail OTP required for changing PIN + cooldown) ---
   app.get('/api/pin/status', async (req, res) => {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
@@ -1515,7 +1686,163 @@ async function createServer() {
       return;
     }
     const existing = db.userPurchasePinHashes?.[verified.uid];
-    res.json({ hasPin: Boolean(existing?.hash && existing?.salt) });
+    const hasPin = Boolean(existing?.hash && existing?.salt);
+    let cooldownRemainingSeconds = 0;
+    if (hasPin && existing?.updatedAt) {
+      const updatedMs = Date.parse(existing.updatedAt);
+      if (Number.isFinite(updatedMs)) {
+        const remaining = PIN_CHANGE_COOLDOWN_MS - (Date.now() - updatedMs);
+        if (remaining > 0) cooldownRemainingSeconds = Math.ceil(remaining / 1000);
+      }
+    }
+    res.json({
+      hasPin,
+      maskedEmail: verified.email ? maskEmailAddress(verified.email) : '',
+      cooldownRemainingSeconds,
+    });
+  });
+
+  app.post('/api/pin/request-change-otp', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const verified = await verifyFirebaseIdToken(bearerToken);
+    if (!verified?.uid || !verified.email) {
+      res.status(401).json({ error: 'Purchase PIN ပြောင်းလဲရန် Account ဝင်ရောက်ထားရန် လိုအပ်ပါသည်။' });
+      return;
+    }
+
+    const cleanEmail = verified.email.toLowerCase();
+    const existingPin = db.userPurchasePinHashes?.[verified.uid];
+    if (existingPin?.updatedAt) {
+      const updatedMs = Date.parse(existingPin.updatedAt);
+      if (Number.isFinite(updatedMs)) {
+        const remaining = PIN_CHANGE_COOLDOWN_MS - (Date.now() - updatedMs);
+        if (remaining > 0) {
+          const waitMins = Math.max(1, Math.ceil(remaining / 60_000));
+          res.status(429).json({
+            error: `လုံခြုံရေးအရ Purchase PIN ကို မကြာခဏ ပြောင်းလဲ၍ မရပါ။ ${waitMins} မိနစ် စောင့်ဆိုင်းပြီးမှ ပြန်လည်တောင်းဆိုပါ။`,
+            cooldownRemainingSeconds: Math.ceil(remaining / 1000),
+          });
+          return;
+        }
+      }
+    }
+
+    const existingOtp = pendingPinChangeOtps.get(verified.uid);
+    if (existingOtp && Date.now() - existingOtp.requestedAt < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((OTP_RESEND_COOLDOWN_MS - (Date.now() - existingOtp.requestedAt)) / 1000)
+      );
+      res.status(429).json({
+        error: `Gmail Code အသစ်ထပ်တောင်းရန် ${waitSec} စက္ကန့် စောင့်ဆိုင်းပေးပါ။`,
+      });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto
+      .createHash('sha256')
+      .update(`pin_change:${verified.uid}:${cleanEmail}:${code}`)
+      .digest('hex');
+
+    pendingPinChangeOtps.set(verified.uid, {
+      email: cleanEmail,
+      codeHash,
+      expiresAt: Date.now() + OTP_TTL_MS,
+      attempts: 0,
+      requestedAt: Date.now(),
+    });
+
+    const mailResult = await sendSixDigitOtpEmail({
+      to: cleanEmail,
+      subject: 'HJN GAME SHOP · Purchase PIN Verification Code',
+      heading: 'Purchase PIN Change Verification Code',
+      description:
+        'သင့် 6-Digit Purchase PIN (Passcode) ပြောင်းလဲရန် အောက်ပါ ဂဏန်း ၆ လုံး Verification Code ကို အတည်ပြုထည့်သွင်းပေးပါ။',
+      code,
+    });
+
+    if (!mailResult.sent) {
+      pendingPinChangeOtps.delete(verified.uid);
+      res.status(503).json({
+        code:
+          mailResult.reason === 'unconfigured'
+            ? 'EMAIL_SERVICE_UNCONFIGURED'
+            : mailResult.reason === 'auth_failed'
+            ? 'EMAIL_AUTH_FAILED'
+            : 'EMAIL_SEND_FAILED',
+        error:
+          mailResult.reason === 'unconfigured'
+            ? 'Gmail Verification Code ပို့ဆောင်မှု စနစ် (GMAIL_USER + GMAIL_APP_PASSWORD) မချိတ်ဆက်ရသေးပါ။ Admin မှ Server Secrets ထဲတွင် ချိတ်ဆက်ပေးရန် လိုအပ်ပါသည်။'
+            : 'Gmail သို့ Verification Code ပို့ဆောင်ရာတွင် အခက်အခဲရှိနေပါသည်။ ခေတ္တစောင့်ပြီး ထပ်မံကြိုးစားပါ။',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      maskedEmail: maskEmailAddress(cleanEmail),
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+    });
+  });
+
+  app.post('/api/pin/verify-change-otp', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const verified = await verifyFirebaseIdToken(bearerToken);
+    if (!verified?.uid || !verified.email) {
+      res.status(401).json({ error: 'Authentication လိုအပ်ပါသည်။' });
+      return;
+    }
+
+    const code = cleanStr(req.body?.code, 12).replace(/\D/g, '');
+    if (!/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Gmail Inbox မှ ဂဏန်း ၆ လုံး Verification Code ကို ထည့်သွင်းပါ။' });
+      return;
+    }
+
+    const entry = pendingPinChangeOtps.get(verified.uid);
+    if (!entry) {
+      res.status(400).json({ error: 'Verification Code တောင်းဆိုမှု မတွေ့ရှိပါ။ Code အသစ်ပြန်တောင်းပါ။' });
+      return;
+    }
+    if (Date.now() > entry.expiresAt) {
+      pendingPinChangeOtps.delete(verified.uid);
+      res.status(400).json({ error: 'Verification Code သက်တမ်းကုန်ဆုံးသွားပါပြီ။ Code အသစ်ပြန်တောင်းပါ။' });
+      return;
+    }
+    if (entry.attempts >= OTP_MAX_ATTEMPTS) {
+      pendingPinChangeOtps.delete(verified.uid);
+      res.status(429).json({ error: 'Code မှားယွင်းမှု များလွန်းပါသည်။ Code အသစ်ပြန်တောင်းပါ။' });
+      return;
+    }
+
+    const cleanEmail = verified.email.toLowerCase();
+    const expectedBuf = Buffer.from(entry.codeHash, 'hex');
+    const actualHash = crypto
+      .createHash('sha256')
+      .update(`pin_change:${verified.uid}:${cleanEmail}:${code}`)
+      .digest('hex');
+    const actualBuf = Buffer.from(actualHash, 'hex');
+    if (actualBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(actualBuf, expectedBuf)) {
+      entry.attempts += 1;
+      res.status(400).json({
+        error: `Gmail Verification Code မှားယွင်းနေပါသည် (ကျန်အကြိမ်: ${Math.max(0, OTP_MAX_ATTEMPTS - entry.attempts)})။`,
+      });
+      return;
+    }
+
+    pendingPinChangeOtps.delete(verified.uid);
+    const pinChangeToken = signShortToken({
+      purpose: 'pin_change_ok',
+      uid: verified.uid,
+      email: cleanEmail,
+      exp: Date.now() + 10 * 60 * 1000,
+      jti: crypto.randomBytes(12).toString('hex'),
+    });
+    res.json({ ok: true, pinChangeToken });
   });
 
   app.post('/api/pin/set', async (req, res) => {
@@ -1529,7 +1856,7 @@ async function createServer() {
 
     const pin = cleanStr(req.body?.pin, 12).replace(/\s+/g, '');
     const confirmPin = cleanStr(req.body?.confirmPin, 12).replace(/\s+/g, '');
-    const currentPin = cleanStr(req.body?.currentPin, 12).replace(/\s+/g, '');
+    const pinChangeToken = cleanStr(req.body?.pinChangeToken, 600);
 
     if (!/^\d{6}$/.test(pin)) {
       res.status(400).json({ error: 'Purchase PIN သည် ဂဏန်း ၆ လုံး အတိအကျ ဖြစ်ရပါမည်။' });
@@ -1542,36 +1869,52 @@ async function createServer() {
 
     const existing = db.userPurchasePinHashes?.[verified.uid];
     if (existing?.hash && existing?.salt) {
-      const lockKey = `pin:${verified.uid}`;
-      const failure = purchasePinFailures.get(lockKey);
-      if (failure && failure.lockedUntil > Date.now()) {
-        const waitMins = Math.max(1, Math.ceil((failure.lockedUntil - Date.now()) / 60_000));
-        res.status(429).json({
-          error: `Purchase PIN မှားယွင်းမှု များနေပါသဖြင့် ${waitMins} မိနစ် စောင့်ဆိုင်းပေးပါ။`,
-        });
-        return;
-      }
-      if (!/^\d{6}$/.test(currentPin)) {
-        res.status(400).json({ error: 'လက်ရှိ ဂဏန်း ၆ လုံး Purchase PIN ကို ထည့်သွင်းပါ။' });
-        return;
-      }
-      const checkHash = hashPasscode(currentPin, existing.salt).hash;
-      const a = Buffer.from(checkHash, 'hex');
-      const b = Buffer.from(existing.hash, 'hex');
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-        const nextCount = (failure?.count ?? 0) + 1;
-        if (nextCount >= 5) {
-          purchasePinFailures.set(lockKey, { count: nextCount, lockedUntil: Date.now() + 10 * 60 * 1000 });
-          res.status(429).json({ error: 'PIN ၅ ကြိမ် မှားယွင်းသွားပါသဖြင့် ၁၀ မိနစ် ယာယီပိတ်ထားပါသည်။' });
-          return;
+      // Changing an existing Purchase PIN strictly requires a single-use Gmail OTP token + cooldown
+      if (existing.updatedAt) {
+        const updatedMs = Date.parse(existing.updatedAt);
+        if (Number.isFinite(updatedMs)) {
+          const remaining = PIN_CHANGE_COOLDOWN_MS - (Date.now() - updatedMs);
+          if (remaining > 0) {
+            const waitMins = Math.max(1, Math.ceil(remaining / 60_000));
+            res.status(429).json({
+              error: `လုံခြုံရေးအရ Purchase PIN ကို မကြာခဏ ပြောင်းလဲ၍ မရပါ။ ${waitMins} မိနစ် စောင့်ဆိုင်းပေးပါ။`,
+            });
+            return;
+          }
         }
-        purchasePinFailures.set(lockKey, { count: nextCount, lockedUntil: 0 });
-        res.status(401).json({
-          error: `လက်ရှိ Purchase PIN မှားယွင်းနေပါသည် (ကျန်အကြိမ်: ${Math.max(0, 5 - nextCount)})။`,
+      }
+
+      if (!pinChangeToken) {
+        res.status(403).json({
+          code: 'GMAIL_OTP_REQUIRED',
+          error: 'Purchase PIN ပြောင်းလဲရန် Gmail Verification Code အရင်အတည်ပြုပေးရပါမည်။',
         });
         return;
       }
-      purchasePinFailures.delete(lockKey);
+
+      const tokenPayload = verifyShortToken<{ uid?: string; email?: string; jti?: string }>(
+        pinChangeToken,
+        'pin_change_ok'
+      );
+      const cleanEmail = (verified.email || '').toLowerCase();
+      if (
+        !tokenPayload ||
+        tokenPayload.uid !== verified.uid ||
+        tokenPayload.email !== cleanEmail ||
+        !tokenPayload.jti ||
+        consumedPinChangeTokens.has(tokenPayload.jti)
+      ) {
+        res.status(403).json({
+          code: 'GMAIL_OTP_INVALID',
+          error: 'Gmail Verification Token သက်တမ်းကုန်ဆုံးသွားပါပြီ။ Code အသစ်ပြန်တောင်းပါ။',
+        });
+        return;
+      }
+
+      consumedPinChangeTokens.set(tokenPayload.jti, Date.now() + 15 * 60 * 1000);
+      for (const [k, expMs] of consumedPinChangeTokens.entries()) {
+        if (expMs < Date.now()) consumedPinChangeTokens.delete(k);
+      }
     }
 
     const hashed = hashPasscode(pin);
@@ -1582,7 +1925,11 @@ async function createServer() {
       updatedAt: new Date().toISOString(),
     };
     saveDb(db);
-    res.json({ ok: true, hasPin: true });
+    res.json({
+      ok: true,
+      hasPin: true,
+      cooldownRemainingSeconds: Math.floor(PIN_CHANGE_COOLDOWN_MS / 1000),
+    });
   });
 
   app.post('/api/pin/verify', async (req, res) => {
@@ -4943,7 +5290,374 @@ async function createServer() {
       keyboard: card.keyboard,
       receiptUrl: kind === 'topup' ? receiptPreviewUrl : undefined,
     });
+
+    // Non-blocking 24/7 Always-On Google Sheets event push (works even when Admin browser is CLOSED!)
+    if (kind === 'topup' || kind === 'order') {
+      const mmtNow = new Date(Date.now() + 390 * 60 * 1000);
+      const dateKey = mmtNow.toISOString().slice(0, 10);
+      const rawH = mmtNow.getUTCHours();
+      const timeLabel = `${String(rawH % 12 || 12).padStart(2, '0')}:${String(mmtNow.getUTCMinutes()).padStart(2, '0')} ${rawH >= 12 ? 'PM' : 'AM'}`;
+      if (kind === 'topup') {
+        void postToSheetsBridge({
+          mode: 'event',
+          paymentRow: [
+            refId,
+            dateKey,
+            timeLabel,
+            status,
+            userName,
+            accountId,
+            titleOrBank,
+            amountMmk,
+            packageOrRef,
+            receiptName,
+            '',
+          ],
+        }).catch(() => undefined);
+      } else {
+        const ordProfit = costMmk !== null && costMmk > 0 && status !== 'Cancelled' ? amountMmk - costMmk : 0;
+        const ordMargin =
+          costMmk !== null && costMmk > 0 && amountMmk > 0 && status !== 'Cancelled'
+            ? Math.round((ordProfit / amountMmk) * 1000) / 10
+            : 0;
+        void postToSheetsBridge({
+          mode: 'event',
+          orderRow: [
+            refId,
+            dateKey,
+            timeLabel,
+            status,
+            userName,
+            accountId,
+            titleOrBank,
+            orderChannel === 'social' ? 'Social/App' : 'Game',
+            packageOrRef,
+            quantity,
+            playerId,
+            zoneId || zoneOrServer,
+            serverRegion,
+            playerName,
+            originalPriceMmk || amountMmk,
+            discountMmk,
+            promoCode || voucherCode || (flashSaleId ? `FLASH:${flashSaleId}` : ''),
+            amountMmk,
+            costMmk ?? 0,
+            ordProfit,
+            ordMargin,
+          ],
+        }).catch(() => undefined);
+      }
+    }
+
     res.json({ ok: true, botKey, ...result });
+  });
+
+  // --- ALWAYS-ON SERVER-SIDE GOOGLE SHEETS APPS SCRIPT BRIDGE (No OAuth Popup Needed!) ---
+  const isValidAppsScriptUrl = (raw: string): boolean => {
+    try {
+      const u = new URL(raw);
+      return (
+        u.protocol === 'https:' &&
+        u.hostname === 'script.google.com' &&
+        /^\/macros\/s\/[a-zA-Z0-9_-]{16,200}\/exec$/.test(u.pathname) &&
+        !u.search &&
+        !u.hash
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const maskAppsScriptUrl = (raw: string): string => {
+    if (!raw) return '';
+    try {
+      const u = new URL(raw);
+      const id = u.pathname.replace('/macros/s/', '').replace('/exec', '');
+      const visible = id.length > 10 ? `${id.slice(0, 6)}••••${id.slice(-4)}` : '••••';
+      return `https://script.google.com/macros/s/${visible}/exec`;
+    } catch {
+      return '';
+    }
+  };
+
+  const resolveSheetsBridge = (): {
+    configured: boolean;
+    source: 'env' | 'saved' | 'none';
+    webhookUrl: string;
+    secret: string;
+  } => {
+    const envUrl = (process.env.GOOGLE_SHEETS_WEBHOOK_URL || '').trim();
+    const envSecret = (process.env.GOOGLE_SHEETS_WEBHOOK_SECRET || '').trim();
+    if (isValidAppsScriptUrl(envUrl) && envSecret.length >= 8) {
+      return { configured: true, source: 'env', webhookUrl: envUrl, secret: envSecret };
+    }
+    const saved = db.sheetsBridge;
+    if (saved && isValidAppsScriptUrl(saved.webhookUrl) && saved.secret.length >= 8) {
+      return {
+        configured: true,
+        source: 'saved',
+        webhookUrl: saved.webhookUrl,
+        secret: saved.secret,
+      };
+    }
+    return { configured: false, source: 'none', webhookUrl: '', secret: '' };
+  };
+
+  const getPublicBridgeStatus = () => {
+    const cfg = resolveSheetsBridge();
+    return {
+      configured: cfg.configured,
+      source: cfg.source,
+      maskedUrl: cfg.configured ? maskAppsScriptUrl(cfg.webhookUrl) : '',
+      hasSecret: Boolean(cfg.secret),
+      ...(db.sheetsBridge?.lastSyncedAt ? { lastSyncedAt: db.sheetsBridge.lastSyncedAt } : {}),
+      ...(db.sheetsBridge?.lastError ? { lastError: db.sheetsBridge.lastError } : {}),
+    };
+  };
+
+  const postToSheetsBridge = async (payload: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const cfg = resolveSheetsBridge();
+    if (!cfg.configured) {
+      throw new Error('Google Sheets Bridge မချိတ်ဆက်ရသေးပါ။');
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 14_000);
+    try {
+      const resp = await fetch(cfg.webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ secret: cfg.secret, ...payload }),
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      const text = await resp.text().catch(() => '');
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        throw new Error(
+          `Apps Script response မမှန်ပါ (HTTP ${resp.status}) — "Who has access: Anyone" ဖြင့် Deploy လုပ်ထားကြောင်း စစ်ဆေးပါ။`
+        );
+      }
+      if (!resp.ok || parsed.ok === false) {
+        const errMsg = String(parsed.error || `HTTP ${resp.status}`).slice(0, 160);
+        throw new Error(errMsg);
+      }
+      if (db.sheetsBridge) {
+        db.sheetsBridge.lastSyncedAt = new Date().toISOString();
+        delete db.sheetsBridge.lastError;
+        saveDb(db);
+      }
+      return parsed;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.name === 'AbortError'
+            ? 'Google Apps Script တုံ့ပြန်ချိန် ကြာမြင့်နေပါသည် (timeout)'
+            : err.message.slice(0, 160)
+          : 'Sheets Bridge connection error';
+      if (db.sheetsBridge) {
+        db.sheetsBridge.lastError = msg;
+        saveDb(db);
+      }
+      throw new Error(msg);
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  app.get('/api/admin/sheets-bridge/status', async (req, res) => {
+    const verified = await requireVerifiedAdminSession(req, res, ['owner']);
+    if (!verified) return;
+    res.json(getPublicBridgeStatus());
+  });
+
+  app.post('/api/admin/sheets-bridge/config', async (req, res) => {
+    const verified = await requireVerifiedAdminSession(req, res, ['owner']);
+    if (!verified) return;
+    const webhookUrl = cleanStr(req.body?.webhookUrl, 320);
+    const secret = cleanStr(req.body?.secret, 160);
+
+    if (!isValidAppsScriptUrl(webhookUrl)) {
+      res.status(400).json({
+        error:
+          'Google Apps Script Web App URL ပုံစံ မမှန်ပါ (https://script.google.com/macros/s/.../exec ဖြစ်ရပါမည်)။',
+      });
+      return;
+    }
+    if (secret.length < 12) {
+      res.status(400).json({ error: 'Secret Key သည် အနည်းဆုံး ၁၂ လုံး ရှိရပါမည်။' });
+      return;
+    }
+
+    db.sheetsBridge = {
+      webhookUrl,
+      secret,
+      updatedAt: new Date().toISOString(),
+    };
+    saveDb(db);
+    res.json({ ok: true, status: getPublicBridgeStatus() });
+  });
+
+  app.delete('/api/admin/sheets-bridge/config', async (req, res) => {
+    const verified = await requireVerifiedAdminSession(req, res, ['owner']);
+    if (!verified) return;
+    delete db.sheetsBridge;
+    saveDb(db);
+    res.json({ ok: true, status: getPublicBridgeStatus() });
+  });
+
+  app.post('/api/admin/sheets-bridge/sync', async (req, res) => {
+    const verified = await requireVerifiedAdminSession(req, res, ['owner']);
+    if (!verified) return;
+
+    const toMmtParts = (iso?: unknown): { dateKey: string; timeLabel: string; full: string } => {
+      const ms = typeof iso === 'string' ? Date.parse(iso) : Date.now();
+      const safeMs = Number.isFinite(ms) ? ms : Date.now();
+      const mmt = new Date(safeMs + 390 * 60 * 1000);
+      const y = mmt.getUTCFullYear();
+      const m = String(mmt.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(mmt.getUTCDate()).padStart(2, '0');
+      const rawH = mmt.getUTCHours();
+      const hh = String(rawH % 12 || 12).padStart(2, '0');
+      const min = String(mmt.getUTCMinutes()).padStart(2, '0');
+      const dateKey = `${y}-${m}-${d}`;
+      const timeLabel = `${hh}:${min} ${rawH >= 12 ? 'PM' : 'AM'}`;
+      return { dateKey, timeLabel, full: `${dateKey} ${timeLabel}` };
+    };
+
+    const syncedLabelMmt = cleanStr(req.body?.syncedLabelMmt, 40) || toMmtParts().full;
+    const rawDaily = Array.isArray(req.body?.dailyRecords) ? req.body.dailyRecords.slice(0, 120) : [];
+    const rawTx = Array.isArray(req.body?.transactions) ? req.body.transactions.slice(0, 300) : [];
+    const rawOrders = Array.isArray(req.body?.orders) ? req.body.orders.slice(0, 300) : [];
+    const rawProfit = Array.isArray(req.body?.gameSummaries) ? req.body.gameSummaries.slice(0, 100) : [];
+    const rawUsers = Array.isArray(req.body?.users) ? req.body.users.slice(0, 300) : [];
+
+    const dailyRows = rawDaily.map((d: Record<string, unknown>) => [
+      cleanStr(d.dateKey, 16),
+      Number(d.paymentOrdersCount) || 0,
+      Number(d.topUpPendingMmk) || 0,
+      Number(d.topUpApprovedMmk) || 0,
+      Number(d.topUpRejectedMmk) || 0,
+      Number(d.gameOrdersCount) || 0,
+      Number(d.socialOrdersCount) || 0,
+      Number(d.deliveredOrdersCount) || 0,
+      Number(d.processingOrdersCount) || 0,
+      Number(d.cancelledOrdersCount) || 0,
+      Number(d.salesRevenueMmk) || 0,
+      Number(d.supplierCostMmk) || 0,
+      Number(d.netProfitMmk) || 0,
+      Number(d.profitMarginPct) || 0,
+      Number(d.newUsersCount) || 0,
+      syncedLabelMmt,
+    ]);
+
+    const paymentRows = rawTx.map((t: Record<string, unknown>) => {
+      const dt = toMmtParts(t.createdAt);
+      return [
+        cleanStr(t.id, 64),
+        dt.dateKey,
+        dt.timeLabel,
+        cleanStr(t.status, 24),
+        cleanStr(t.userName, 80) || 'Gamer',
+        cleanStr(t.accountId, 40),
+        cleanStr(t.method, 40),
+        Math.round(Number(t.amountMmk) || 0),
+        cleanStr(t.referenceCode, 64),
+        cleanStr(t.receiptName, 120),
+        cleanStr(t.rejectReason, 200),
+      ];
+    });
+
+    const orderRows = rawOrders.map((o: Record<string, unknown>) => {
+      const dt = toMmtParts(o.createdAt);
+      const paid = Math.round(Number(o.priceMmk) || 0);
+      const cost = Math.round(Number(o.costMmk) || 0);
+      const isCancelled = o.status === 'Cancelled';
+      const profit = !isCancelled && cost > 0 ? paid - cost : 0;
+      const margin = !isCancelled && cost > 0 && paid > 0 ? Math.round((profit / paid) * 1000) / 10 : 0;
+      const gameId = cleanStr(o.gameId, 60);
+      const isSocial = gameId.startsWith('social-');
+      return [
+        cleanStr(o.id, 64),
+        dt.dateKey,
+        dt.timeLabel,
+        cleanStr(o.status, 24),
+        cleanStr(o.userName, 80) || 'Gamer',
+        cleanStr(o.accountId, 40),
+        cleanStr(o.gameTitle, 80),
+        isSocial ? 'Social/App' : 'Game',
+        cleanStr(o.packageLabel, 80),
+        Math.max(1, Math.round(Number(o.quantity) || 1)),
+        cleanStr(o.playerId, 60),
+        cleanStr(o.zoneId, 40),
+        cleanStr(o.serverRegion, 40),
+        cleanStr(o.playerName, 80),
+        Math.round(Number(o.originalPriceMmk || paid)),
+        Math.round(Number(o.discountMmk) || 0),
+        cleanStr(o.promoCode || o.voucherCode || (o.flashSaleId ? `FLASH:${o.flashSaleId}` : ''), 48),
+        paid,
+        isCancelled ? 0 : cost,
+        profit,
+        margin,
+      ];
+    });
+
+    const profitRows = rawProfit.map((g: Record<string, unknown>) => [
+      cleanStr(g.gameId, 64),
+      cleanStr(g.gameTitle, 80),
+      cleanStr(g.category, 24),
+      Number(g.ordersCount) || 0,
+      Number(g.salesRevenueMmk) || 0,
+      Number(g.supplierCostMmk) || 0,
+      Number(g.netProfitMmk) || 0,
+      Number(g.profitMarginPct) || 0,
+      syncedLabelMmt,
+    ]);
+
+    const userRows = rawUsers.map((u: Record<string, unknown>) => {
+      const created = toMmtParts(u.createdAt);
+      const updated = toMmtParts(u.updatedAt || u.createdAt);
+      return [
+        cleanStr(u.uid, 128),
+        cleanStr(u.accountId, 40),
+        cleanStr(u.name, 80),
+        cleanStr(u.email, 120),
+        Math.round(Number(u.walletBalance) || 0),
+        Math.round(Number(u.totalSpentMmk) || 0),
+        Math.round(Number(u.points) || 0),
+        Math.round(Number(u.spinTickets) || 0),
+        created.full,
+        updated.full,
+      ];
+    });
+
+    try {
+      const out = await postToSheetsBridge({
+        mode: 'full',
+        dailyRows,
+        paymentRows,
+        orderRows,
+        profitRows,
+        userRows,
+      });
+      res.json({
+        ok: true,
+        syncedAt: new Date().toISOString(),
+        counts: out.counts ?? {
+          daily: dailyRows.length,
+          payments: paymentRows.length,
+          orders: orderRows.length,
+          profit: profitRows.length,
+          users: userRows.length,
+        },
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Google Sheets Bridge sync failed',
+      });
+    }
   });
 
   // --- HARDENED 4-STAGE ADMIN SECURITY GATE (CAPTURED -> 6-DIGIT 2FA -> GOOGLE -> PASSCODE) ---

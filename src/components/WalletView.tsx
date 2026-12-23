@@ -366,7 +366,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   );
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-5">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-5">
       {/* Top Apple Yellow Glass Balance Card */}
       <div className="relative overflow-hidden rounded-[26px] p-5 sm:p-6 apple-glass-yellow text-[#06070A]">
         <div

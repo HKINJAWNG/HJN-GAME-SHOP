@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hjn-game-shop-shell-v2';
+const CACHE_NAME = 'hjn-game-shop-shell-v3';
 const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__23836bfb.png',
@@ -33,7 +33,17 @@ self.addEventListener('activate', (event) => {
 function shouldBypassRequest(url) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
   if (url.origin !== self.location.origin) return true;
+  // Never cache or intercept API routes, Admin Dashboard routes, or Vite dev internals
   if (url.pathname.startsWith('/api/')) return true;
+  if (
+    url.pathname === '/admin' ||
+    url.pathname === '/admin/' ||
+    url.pathname === '/admin.html' ||
+    url.pathname.startsWith('/admin/') ||
+    url.pathname === '/admin.webmanifest'
+  ) {
+    return true;
+  }
   if (url.pathname.startsWith('/@vite') || url.pathname.startsWith('/__vite')) return true;
   if (url.pathname.includes('hot-update')) return true;
   return false;
@@ -49,7 +59,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (shouldBypassRequest(url)) return;
 
-  // Network-first for HTML page navigations, falling back to cached shell when offline
+  // Network-first for customer HTML page navigations, falling back to cached shell when offline
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)

@@ -2,15 +2,34 @@ import { auth } from '../firebase';
 
 export interface RequestResetCodeResult {
   ok: boolean;
-  deliveryChannel: 'smtp' | 'interface' | 'firebase_reset';
+  deliveryChannel: 'smtp' | 'resend' | 'firebase_reset';
   maskedEmail: string;
   expiresInSeconds: number;
-  resetCode?: string;
+  resendAfterSeconds?: number;
 }
 
 export interface VerifyResetCodeResult {
   ok: boolean;
   resetToken: string;
+}
+
+export interface SignupEmailOtpResult {
+  ok: boolean;
+  maskedEmail: string;
+  expiresInSeconds: number;
+  resendAfterSeconds?: number;
+}
+
+export interface VerifySignupEmailOtpResult {
+  ok: boolean;
+  email: string;
+  emailVerifiedToken: string;
+}
+
+export interface PurchasePinStatusResult {
+  hasPin: boolean;
+  maskedEmail?: string;
+  cooldownRemainingSeconds?: number;
 }
 
 export interface PriceVerificationResult {
@@ -110,6 +129,43 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   return data;
 }
 
+export async function requestSignupEmailOtp(email: string): Promise<SignupEmailOtpResult> {
+  const res = await fetch('/api/auth/signup/request-email-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim().toLowerCase() }),
+  });
+  return parseJsonResponse<SignupEmailOtpResult>(res);
+}
+
+export async function verifySignupEmailOtp(
+  email: string,
+  code: string
+): Promise<VerifySignupEmailOtpResult> {
+  const res = await fetch('/api/auth/signup/verify-email-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim().toLowerCase(), code: code.replace(/\D/g, '') }),
+  });
+  return parseJsonResponse<VerifySignupEmailOtpResult>(res);
+}
+
+export async function recordSignupPasswordHash(params: {
+  emailVerifiedToken: string;
+  password: string;
+}): Promise<void> {
+  const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
+  if (!idToken) return;
+  await fetch('/api/auth/signup/record-password', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(params),
+  }).catch(() => undefined);
+}
+
 export async function requestPasswordResetCode(email: string): Promise<RequestResetCodeResult> {
   const res = await fetch('/api/auth/request-reset-code', {
     method: 'POST',
@@ -170,7 +226,7 @@ export async function verifyPersonalPasswordResetCode(
   return parseJsonResponse<VerifyResetCodeResult>(res);
 }
 
-export async function fetchPurchasePinStatus(): Promise<{ hasPin: boolean }> {
+export async function fetchPurchasePinStatus(): Promise<PurchasePinStatusResult> {
   const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
   if (!idToken) return { hasPin: false };
   const res = await fetch('/api/pin/status', {
@@ -180,14 +236,46 @@ export async function fetchPurchasePinStatus(): Promise<{ hasPin: boolean }> {
     },
   });
   if (!res.ok) return { hasPin: false };
-  return parseJsonResponse<{ hasPin: boolean }>(res);
+  return parseJsonResponse<PurchasePinStatusResult>(res);
+}
+
+export async function requestPurchasePinChangeOtp(): Promise<SignupEmailOtpResult> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) {
+    throw new Error('Account ဝင်ရောက်ထားရန် လိုအပ်ပါသည်။');
+  }
+  const res = await fetch('/api/pin/request-change-otp', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+  return parseJsonResponse<SignupEmailOtpResult>(res);
+}
+
+export async function verifyPurchasePinChangeOtp(
+  code: string
+): Promise<{ ok: boolean; pinChangeToken: string }> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) {
+    throw new Error('Account ဝင်ရောက်ထားရန် လိုအပ်ပါသည်။');
+  }
+  const res = await fetch('/api/pin/verify-change-otp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ code: code.replace(/\D/g, '') }),
+  });
+  return parseJsonResponse<{ ok: boolean; pinChangeToken: string }>(res);
 }
 
 export async function setPurchasePin(params: {
   pin: string;
   confirmPin: string;
-  currentPin?: string;
-}): Promise<{ ok: boolean; hasPin: boolean }> {
+  pinChangeToken?: string;
+}): Promise<{ ok: boolean; hasPin: boolean; cooldownRemainingSeconds?: number }> {
   const idToken = await auth.currentUser?.getIdToken();
   if (!idToken) {
     throw new Error('Purchase PIN သတ်မှတ်ရန် Account ဝင်ရောက်ထားရန် လိုအပ်ပါသည်။');
@@ -200,7 +288,7 @@ export async function setPurchasePin(params: {
     },
     body: JSON.stringify(params),
   });
-  return parseJsonResponse<{ ok: boolean; hasPin: boolean }>(res);
+  return parseJsonResponse<{ ok: boolean; hasPin: boolean; cooldownRemainingSeconds?: number }>(res);
 }
 
 export async function verifyPurchasePin(

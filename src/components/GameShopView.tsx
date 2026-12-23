@@ -711,7 +711,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
   const q = itemSearch.trim().toLowerCase();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-4">
       {/* Top Game / Social Service Banner */}
       <div className="relative h-36 sm:h-44 rounded-[22px] overflow-hidden border border-white/[0.15] apple-glass-surface shadow-[0_18px_40px_rgba(0,0,0,0.65)]">
         {isSocial ? (
