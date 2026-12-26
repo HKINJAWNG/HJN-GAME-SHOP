@@ -157,7 +157,7 @@ export const InviteEarnView: React.FC<InviteEarnViewProps> = ({
     };
 
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
         <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -250,7 +250,7 @@ export const InviteEarnView: React.FC<InviteEarnViewProps> = ({
   // --- SUB-VIEW 2: REWARD RULES ---
   if (subView === 'rules') {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
         <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -334,7 +334,7 @@ export const InviteEarnView: React.FC<InviteEarnViewProps> = ({
     ];
 
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
         <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -383,7 +383,7 @@ export const InviteEarnView: React.FC<InviteEarnViewProps> = ({
 
   // --- MAIN VIEW: INVITE & EARN ---
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button

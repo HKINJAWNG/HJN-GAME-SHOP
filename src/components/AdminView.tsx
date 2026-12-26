@@ -44,6 +44,7 @@ import {
   FileSpreadsheet,
   History,
   UserCog,
+  BookOpen,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -128,10 +129,13 @@ import { AdminOrdersTab } from './admin/AdminOrdersTab';
 import { AdminGoogleSheetsTab } from './admin/AdminGoogleSheetsTab';
 import { AdminTeamTab } from './admin/AdminTeamTab';
 import { AdminAuditLogTab } from './admin/AdminAuditLogTab';
+import { AdminGuideTab } from './admin/AdminGuideTab';
+import { AdminChatDrawer } from './admin/AdminChatDrawer';
 import {
   ADMIN_ROLE_META,
   canRoleAccessTab,
   canRoleHandleTelegramKind,
+  isOwnerOrSuperAdmin,
   type ActiveAdminProfile,
   type AdminAllowlistEntry,
   type AdminAuditLogEntry,
@@ -481,7 +485,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     try {
       const [data, vStats] = await Promise.all([
         fetchAdminDashboardFromFirestore(activeRole),
-        activeRole === 'owner'
+        isOwnerOrSuperAdmin(activeRole)
           ? fetchAdminVoucherStats()
           : Promise.resolve({ issuedCount: 0, usedCount: 0, totalDiscountMmk: 0 }),
       ]);
@@ -506,7 +510,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   useEffect(() => {
     if (!isAdmin || !passcodeUnlocked || !adminProfile) return;
     setLoadingDash(true);
-    if (adminProfile.role === 'owner') {
+    if (isOwnerOrSuperAdmin(adminProfile.role)) {
       void fetchAdminVoucherStats().then(setVoucherStats);
     } else {
       setVoucherStats({ issuedCount: 0, usedCount: 0, totalDiscountMmk: 0 });
@@ -537,7 +541,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     let unsubRoster = () => {};
     let unsubSheetCfg = () => {};
     let unsubDaily = () => {};
-    if (adminProfile.role === 'owner') {
+    if (isOwnerOrSuperAdmin(adminProfile.role)) {
       unsubAllow = subscribeAdminAllowlist(setAllowlist);
       unsubRoster = subscribeActiveAdminsRoster(setActiveAdmins);
       setLoadingSheetConfig(true);
@@ -593,7 +597,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   // Automatic Real-Time Firebase `/dailyRecords/{dateKey}` Persistence (Dirty-day diffing only)
   useEffect(() => {
-    if (!isAdmin || !passcodeUnlocked || adminProfile?.role !== 'owner' || !dashboard) return;
+    if (!isAdmin || !passcodeUnlocked || !isOwnerOrSuperAdmin(adminProfile?.role) || !dashboard) return;
     const dirtyDays = liveLedger.dailyRecords.filter(
       (r) => dailyHashesRef.current.get(r.dateKey) !== buildDailyRecordContentHash(r)
     );
@@ -840,7 +844,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (
       !isAdmin ||
       !passcodeUnlocked ||
-      adminProfile?.role !== 'owner' ||
+      !isOwnerOrSuperAdmin(adminProfile?.role) ||
       !dashboard ||
       (!canAutoViaBridge && !canAutoViaOAuth)
     ) {
@@ -2943,8 +2947,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <span>6-Digit Email Verification Reset</span>
                   </div>
                   <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                    Admin Gmail Account ထဲသို့ ဂဏန်း ၆ လုံး Verification Code ကိုသာ တိုက်ရိုက်
-                    ပို့ပေးပါမည်။ Code မှန်ကန်စွာ ထည့်သွင်းပြီးမှ Passcode အသစ် ပြောင်းလဲနိုင်ပါမည်။
+                    Super Admin Gmail Account ထဲသို့ ဂဏန်း ၆ လုံး Verification Code ကိုသာ တိုက်ရိုက်
+                    ပို့ပေးပါမည်။ Admin Passcode Reset လုပ်ခွင့်ကို Super Admin အကောင့်ဖြင့်သာ အသုံးပြုနိုင်ပါသည်။
                   </p>
                   {passcodeResetNotice && (
                     <p className="text-[11px] text-emerald-300 leading-relaxed border-t border-white/[0.08] pt-2">
@@ -3196,7 +3200,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-          {activeRole === 'owner' && (
+          {isOwnerOrSuperAdmin(activeRole) && (
             <button
               type="button"
               onClick={() => setActiveTab('sheets')}
@@ -3410,6 +3414,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 icon: Megaphone,
               },
               {
+                id: 'guides' as AdminTabId,
+                label: 'User Guide',
+                icon: BookOpen,
+              },
+              {
                 id: 'tickets' as AdminTabId,
                 label: 'Support',
                 badge: String(dashboard?.tickets.length ?? 0),
@@ -3486,9 +3495,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
           onRejectTopUp={setRejectingTx}
           onCancelTopUp={setCancellingTx}
           onRequestPurgeAll={() => {
-            if (activeRole !== 'owner') {
+            if (!isOwnerOrSuperAdmin(activeRole)) {
               playErrorSound();
-              onToast('error', 'Owner သာ Delete / Purge ပြုလုပ်နိုင်ပါသည်');
+              onToast('error', 'Owner / Super Admin သာ Delete / Purge ပြုလုပ်နိုင်ပါသည်');
               return;
             }
             setPurgeConfirmText('');
@@ -3508,9 +3517,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
           actionOrderId={actionOrderId}
           onChangeSearch={setOrderSearch}
           onRequestPurgeAll={() => {
-            if (activeRole !== 'owner') {
+            if (!isOwnerOrSuperAdmin(activeRole)) {
               playErrorSound();
-              onToast('error', 'Owner သာ Delete / Purge ပြုလုပ်နိုင်ပါသည်');
+              onToast('error', 'Owner / Super Admin သာ Delete / Purge ပြုလုပ်နိုင်ပါသည်');
               return;
             }
             setPurgeConfirmText('');
@@ -3862,6 +3871,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       )}
 
+      {/* Sub-Page 8B: Welcome Image & Step-by-Step User Guides */}
+      {activeTab === 'guides' && (
+        <AdminGuideTab
+          adminUid={firebaseUser?.uid || ''}
+          onShowToast={(msg) => onToast('success', msg)}
+        />
+      )}
+
       {/* Sub-Page 9: Support Tickets (Two-Way Admin Reply) */}
       {activeTab === 'tickets' && (
         <div className="rounded-[24px] apple-glass-surface border border-white/[0.12] overflow-hidden">
@@ -4018,8 +4035,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <AdminFlashSalesTab gamesCatalog={gamesCatalog} onToast={onToast} />
       )}
 
-      {/* Sub-Page 13: Multi-Admin Team & RBAC Allowlist (Owner Only) */}
-      {activeTab === 'team' && adminProfile && adminProfile.role === 'owner' && (
+      {/* Sub-Page 13: Multi-Admin Team & RBAC Allowlist (Owner / Super Admin) */}
+      {activeTab === 'team' && adminProfile && isOwnerOrSuperAdmin(adminProfile.role) && (
         <AdminTeamTab
           currentAdmin={adminProfile}
           allowlist={allowlist}
@@ -4741,6 +4758,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Floating Rounded Admin Chat Button & Console Overlay (Every Admin Screen) */}
+      {passcodeUnlocked &&
+        adminProfile &&
+        (isOwnerOrSuperAdmin(adminProfile.role) ||
+          adminProfile.role === 'wallet_admin' ||
+          adminProfile.role === 'order_staff') && (
+          <AdminChatDrawer
+            adminEmail={adminProfile.email || firebaseUser?.email || ''}
+            adminDisplayName={adminProfile.displayName || 'HJN Admin'}
+          />
+        )}
     </div>
   );
 };

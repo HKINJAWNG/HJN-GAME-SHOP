@@ -54,12 +54,20 @@ service cloud.firestore {
       return email.lower().replace('[^a-z0-9]', '_').replace('_+', '_').replace('^_+|_+$', '');
     }
 
-    function isBootstrapOwnerEmail() {
+    function isBootstrapSuperAdminEmail() {
       return isSignedIn()
         && request.auth.token.get('email_verified', false) == true
         && request.auth.token.get('email', '').lower() in [
           'evankumreng1965@gmail.com',
           'hjngameshop@gmail.com'
+        ];
+    }
+
+    function isBootstrapOwnerEmail() {
+      return isSignedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '').lower() in [
+          'windking.kdev@gmail.com'
         ];
     }
 
@@ -79,17 +87,23 @@ service cloud.firestore {
     }
 
     function effectiveAdminRole() {
-      return isBootstrapOwnerEmail()
-        ? 'owner'
-        : (hasActiveAllowlist()
-          ? get(/databases/$(database)/documents/adminAllowlist/$(emailToKey(request.auth.token.get('email', '')))).data.role
-          : (hasActiveAdminDoc()
-            ? get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'owner')
-            : ''));
+      return isBootstrapSuperAdminEmail()
+        ? 'super_admin'
+        : (isBootstrapOwnerEmail()
+          ? 'owner'
+          : (hasActiveAllowlist()
+            ? get(/databases/$(database)/documents/adminAllowlist/$(emailToKey(request.auth.token.get('email', '')))).data.role
+            : (hasActiveAdminDoc()
+              ? get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'owner')
+              : '')));
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdminEmail() || effectiveAdminRole() == 'super_admin';
     }
 
     function isOwnerAdmin() {
-      return isBootstrapOwnerEmail() || effectiveAdminRole() == 'owner';
+      return isSuperAdmin() || isBootstrapOwnerEmail() || effectiveAdminRole() == 'owner';
     }
 
     function isAdmin() {
@@ -274,7 +288,7 @@ service cloud.firestore {
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
-        && (!('role' in data) || (data.role is string && data.role in ['owner', 'wallet_admin', 'order_staff', 'price_manager']))
+        && (!('role' in data) || (data.role is string && data.role in ['super_admin', 'owner', 'wallet_admin', 'order_staff', 'price_manager']))
         && (!('active' in data) || data.active is bool)
         && (!('addedByEmail' in data) || (data.addedByEmail is string && data.addedByEmail.size() <= 120))
         && data.createdAt is timestamp
@@ -287,7 +301,7 @@ service cloud.firestore {
         && data.emailKey is string && data.emailKey == emailKey && isValidId(data.emailKey)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
-        && data.role is string && data.role in ['owner', 'wallet_admin', 'order_staff', 'price_manager']
+        && data.role is string && data.role in ['super_admin', 'owner', 'wallet_admin', 'order_staff', 'price_manager']
         && data.active is bool
         && (!('addedByEmail' in data) || (data.addedByEmail is string && data.addedByEmail.size() <= 120))
         && (!('addedByUid' in data) || (data.addedByUid is string && data.addedByUid.size() <= 128))
@@ -301,7 +315,7 @@ service cloud.firestore {
         && data.id is string && data.id == logId && isValidId(data.id)
         && data.actorUid is string && isValidId(data.actorUid)
         && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120
-        && data.actorRole is string && data.actorRole in ['owner', 'wallet_admin', 'order_staff', 'price_manager']
+        && data.actorRole is string && data.actorRole in ['super_admin', 'owner', 'wallet_admin', 'order_staff', 'price_manager']
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
         && data.targetType is string && data.targetType in ['topup', 'order', 'catalog', 'team', 'ticket', 'announcement', 'payment', 'banner', 'promo', 'flash', 'user', 'system']
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 64
@@ -650,6 +664,77 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isSafeGuideOrChatUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 450000
+        && (
+          url.matches('^/(assets|api/guides|api/chat-media|api/catalog-icons)/[a-zA-Z0-9._\\-/\\[\\]()%]+$')
+          || url.matches('^https://[^\\s]+$')
+          || url.matches('^data:image/(png|jpeg|jpg|webp);base64,.*')
+        );
+    }
+
+    function isValidGuideConfig(data, configId) {
+      return data.keys().hasAll(['id', 'welcomeImageUrl', 'guides', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'welcomeImageUrl', 'welcomeTitle', 'welcomeSubtitle', 'guides', 'updatedAt', 'updatedByUid'])
+        && data.id == 'main' && configId == 'main'
+        && isSafeGuideOrChatUrl(data.welcomeImageUrl)
+        && (!('welcomeTitle' in data) || (data.welcomeTitle is string && data.welcomeTitle.size() <= 140))
+        && (!('welcomeSubtitle' in data) || (data.welcomeSubtitle is string && data.welcomeSubtitle.size() <= 260))
+        && data.guides is map
+        && data.guides.keys().hasAll(['account', 'wallet', 'purchase'])
+        && data.guides.keys().hasOnly(['account', 'wallet', 'purchase'])
+        && data.guides.account is list && data.guides.account.size() <= 30
+        && data.guides.wallet is list && data.guides.wallet.size() <= 30
+        && data.guides.purchase is list && data.guides.purchase.size() <= 30
+        && (!('updatedByUid' in data) || (data.updatedByUid is string && isValidId(data.updatedByUid)))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatPresence(data) {
+      return data.keys().hasAll(['online', 'updatedAt'])
+        && data.keys().hasOnly(['online', 'statusText', 'updatedByEmail', 'updatedAt'])
+        && data.online is bool
+        && (!('statusText' in data) || (data.statusText is string && data.statusText.size() <= 80))
+        && (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 140))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatThread(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'accountId', 'userName', 'lastMessageText', 'lastMessageType',
+          'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'accountId', 'userName', 'lastMessageText', 'lastMessageType',
+          'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(userId)
+        && data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 64
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.lastMessageText is string && data.lastMessageText.size() <= 220
+        && data.lastMessageType is string && data.lastMessageType in ['text', 'image']
+        && data.lastSenderRole is string && data.lastSenderRole in ['user', 'admin', 'ai', 'system']
+        && data.unreadForAdmin is int && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 10000
+        && data.unreadForUser is int && data.unreadForUser >= 0 && data.unreadForUser <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId, msgId) {
+      return data.keys().hasAll(['id', 'uid', 'senderRole', 'senderName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'senderRole', 'senderName', 'text', 'imageUrl', 'createdAt'])
+        && data.id is string && data.id == msgId && isValidId(msgId)
+        && data.uid is string && data.uid == userId && isValidId(userId)
+        && data.senderRole is string && data.senderRole in ['user', 'admin', 'ai', 'system']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.text is string && data.text.size() <= 1500
+        && (!('imageUrl' in data) || isSafeGuideOrChatUrl(data.imageUrl))
+        && (data.text.size() > 0 || ('imageUrl' in data))
+        && data.createdAt is timestamp;
+    }
+
     function isValidDailyRecord(data, dateKey) {
       return data.keys().hasAll([
           'dateKey',
@@ -835,13 +920,14 @@ service cloud.firestore {
       allow create, update: if isValidId(uid)
         && isValidAdminMember(incoming(), uid)
         && (
-          isOwnerAdmin()
+          isSuperAdmin()
+          || (isOwnerAdmin() && incoming().get('role', '') != 'super_admin')
           || (isOwner(uid) && isVerifiedUser() && isAllowlistedSelfMatch(incoming()))
         );
-      allow delete: if isOwnerAdmin() && isValidId(uid);
+      allow delete: if isValidId(uid) && (isSuperAdmin() || (isOwnerAdmin() && existing().get('role', '') != 'super_admin'));
     }
 
-    // Individual Gmail Allowlist (Owner manages; staff can read only their own entry to self-activate)
+    // Individual Gmail Allowlist (Super Admin & Owner manage; only Super Admin can manage super_admin entries)
     match /adminAllowlist/{emailKey} {
       allow get: if isValidId(emailKey) && (
         isOwnerAdmin()
@@ -852,18 +938,18 @@ service cloud.firestore {
         )
       );
       allow list: if isOwnerAdmin();
-      allow create: if isOwnerAdmin()
-        && isValidId(emailKey)
+      allow create: if isValidId(emailKey)
         && isValidAdminAllowlist(incoming(), emailKey)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isOwnerAdmin()
-        && isValidId(emailKey)
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (isOwnerAdmin() && incoming().role != 'super_admin'));
+      allow update: if isValidId(emailKey)
         && isValidAdminAllowlist(incoming(), emailKey)
         && incoming().emailKey == existing().emailKey
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isOwnerAdmin() && isValidId(emailKey);
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (isOwnerAdmin() && incoming().role != 'super_admin' && existing().role != 'super_admin'));
+      allow delete: if isValidId(emailKey) && (isSuperAdmin() || (isOwnerAdmin() && existing().role != 'super_admin'));
     }
 
     // Immutable Admin Audit Log (Append-only by active admins; Owner reads all, Staff reads own)
@@ -1509,6 +1595,67 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(assetId);
+    }
+
+    // Welcome Image & Interactive User Guide Config (Public Read, Catalog/Owner/Super Admin Write)
+    match /guideConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+
+      allow create, update: if canManageCatalog()
+        && isValidGuideConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Real-Time Admin Chat Online/Offline Presence (Public Read, Support/Owner/Super Admin Write)
+    match /chatPresence/{presenceId} {
+      allow get: if presenceId == 'admin';
+      allow list: if false;
+
+      allow create, update: if canManageTickets()
+        && presenceId == 'admin'
+        && isValidChatPresence(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Real-Time Customer <-> Admin Chat Threads
+    match /chatThreads/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || canManageTickets());
+      allow list: if canManageTickets() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && (isOwner(userId) || canManageTickets())
+        && isValidChatThread(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || canManageTickets())
+        && isValidChatThread(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || canManageTickets());
+
+        allow create: if isValidId(userId)
+          && isValidId(msgId)
+          && isValidChatMessage(incoming(), userId, msgId)
+          && incoming().createdAt == request.time
+          && (
+            (isOwner(userId) && incoming().senderRole in ['user', 'ai', 'system'])
+            || (canManageTickets() && incoming().senderRole in ['admin', 'system'])
+          );
+
+        allow update, delete: if false;
+      }
     }
   }
 }

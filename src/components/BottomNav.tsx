@@ -16,7 +16,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="fixed bottom-2.5 left-3 right-3 z-40 max-w-2xl mx-auto h-[60px] rounded-[20px] apple-glass-surface border border-white/[0.16] shadow-[0_18px_44px_rgba(0,0,0,0.75)] mb-[env(safe-area-inset-bottom)]"
+      className="lg:hidden fixed bottom-2.5 left-3 right-3 z-40 max-w-xl mx-auto h-[62px] rounded-[22px] apple-glass-surface border border-white/[0.16] shadow-[0_18px_44px_rgba(0,0,0,0.75)] mb-[env(safe-area-inset-bottom)]"
     >
       <div className="h-full px-1.5 grid grid-cols-5 items-center">
         <button

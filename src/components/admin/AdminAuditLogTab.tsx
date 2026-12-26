@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { History, Search, Send, Monitor } from 'lucide-react';
 import {
   ADMIN_ROLE_META,
+  isOwnerOrSuperAdmin,
   type ActiveAdminProfile,
   type AdminAuditLogEntry,
   type AdminRole,
@@ -58,7 +59,7 @@ export const AdminAuditLogTab: React.FC<AdminAuditLogTabProps> = ({
             <span>Immutable Audit Log</span>
           </div>
           <p className="text-xs text-[#CBD5E1]">
-            {currentAdmin.role === 'owner'
+            {isOwnerOrSuperAdmin(currentAdmin.role)
               ? 'Admin Dashboard နှင့် Telegram Bot ၄ ခုမှ လုပ်ဆောင်ချက်အားလုံးကို ပြင်ဆင်/ဖျက်ဆီး၍ မရဘဲ အချိန်နှင့်တစ်ပြေးညီ မှတ်တမ်းတင်ထားပါသည်။'
               : 'သင့်အကောင့်ဖြင့် လုပ်ဆောင်ခဲ့သော Audit မှတ်တမ်းများကိုသာ ကြည့်ရှုနိုင်ပါသည်။'}
           </p>
@@ -92,7 +93,7 @@ export const AdminAuditLogTab: React.FC<AdminAuditLogTabProps> = ({
           <option value="telegram" className="bg-[#0B0D12]">Telegram Bot</option>
         </select>
 
-        {currentAdmin.role === 'owner' && (
+        {isOwnerOrSuperAdmin(currentAdmin.role) && (
           <select
             value={roleFilter}
             aria-label="Filter by role"
@@ -100,7 +101,8 @@ export const AdminAuditLogTab: React.FC<AdminAuditLogTabProps> = ({
             className="min-h-[42px] px-3 rounded-xl bg-black/50 border border-white/[0.12] focus:border-[#FACC15] text-xs text-[#F8FAFC] focus:outline-none"
           >
             <option value="all" className="bg-[#0B0D12]">All Roles</option>
-            <option value="owner" className="bg-[#0B0D12]">Owner</option>
+            <option value="super_admin" className="bg-[#0B0D12]">Super Admin</option>
+            <option value="owner" className="bg-[#0B0D12]">Owner Admin</option>
             <option value="wallet_admin" className="bg-[#0B0D12]">Wallet Admin</option>
             <option value="order_staff" className="bg-[#0B0D12]">Order Staff</option>
             <option value="price_manager" className="bg-[#0B0D12]">Price Manager</option>

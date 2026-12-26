@@ -32,6 +32,7 @@ import { OrdersView } from './components/OrdersView';
 import { AccountView } from './components/AccountView';
 import { GuideView } from './components/GuideView';
 import { SupportView } from './components/SupportView';
+import { AdminChatView } from './components/AdminChatView';
 import { NotificationsView } from './components/NotificationsView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LuckySpinView } from './components/LuckySpinView';
@@ -46,8 +47,15 @@ import { NotificationModal, NotificationMode } from './components/NotificationMo
 import { RegisterModal } from './components/RegisterModal';
 import { IntroVideoOverlay } from './components/IntroVideoOverlay';
 import { DynamicToast, ToastPayload, ToastVariant } from './components/DynamicToast';
-import { WifiOff } from 'lucide-react';
-import { GAME_PRODUCTS, UPDATE_ANNOUNCEMENTS } from './data/shopData';
+import { MessageCircle, WifiOff } from 'lucide-react';
+import { ADMIN_CHAT_AVATAR_PATH, GAME_PRODUCTS, UPDATE_ANNOUNCEMENTS } from './data/shopData';
+import {
+  fetchServerGuideConfig,
+  getDefaultUserGuideConfig,
+  subscribeAdminChatPresence,
+  subscribeUserChatThread,
+  subscribeUserGuideConfig,
+} from './services/guideAndChatService';
 import {
   isSoundEnabled,
   playClickSound,
@@ -58,6 +66,7 @@ import {
   setSoundEnabled,
 } from './utils/soundEffects';
 import {
+  AdminChatPresence,
   AndroidApkConfig,
   AppNotificationMessage,
   CatalogGameOverride,
@@ -72,6 +81,7 @@ import {
   SupportTicket,
   UpdateAnnouncement,
   UserAccount,
+  UserGuideConfig,
   VoucherRecord,
   WalletTransaction,
 } from './types/shop';
@@ -220,6 +230,13 @@ export default function App() {
     getDefaultAndroidApkConfig()
   );
   const [flashSales, setFlashSales] = useState<FlashSaleRecord[]>([]);
+  const [guideConfig, setGuideConfig] = useState<UserGuideConfig>(() =>
+    getDefaultUserGuideConfig()
+  );
+  const [adminChatPresence, setAdminChatPresence] = useState<AdminChatPresence>({
+    online: false,
+  });
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [userDocLoaded, setUserDocLoaded] = useState(false);
   const [toast, setToast] = useState<ToastPayload | null>(null);
   const [notifMode, setNotifMode] = useState<NotificationMode>(null);
@@ -233,6 +250,10 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = uiTheme;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', uiTheme === 'light' ? '#FFFDF5' : '#050608');
+    }
     try {
       window.localStorage.setItem('hjn_ui_theme', uiTheme);
     } catch {
@@ -343,6 +364,39 @@ export default function App() {
     });
     return () => unsub();
   }, []);
+
+  // Subscribe to Welcome Image & User Guide Config (Firestore + Server fallback)
+  useEffect(() => {
+    let fromFirestore = false;
+    const unsub = subscribeUserGuideConfig((cfg) => {
+      fromFirestore = true;
+      setGuideConfig(cfg);
+    });
+    void fetchServerGuideConfig().then((srvCfg) => {
+      if (srvCfg && !fromFirestore) {
+        setGuideConfig(srvCfg);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Subscribe to live Admin Chat Online/Offline presence
+  useEffect(() => {
+    const unsub = subscribeAdminChatPresence(setAdminChatPresence);
+    return () => unsub();
+  }, []);
+
+  // Subscribe to customer unread Admin Chat count
+  useEffect(() => {
+    if (!firebaseUser?.uid) {
+      setUnreadChatCount(0);
+      return;
+    }
+    const unsub = subscribeUserChatThread(firebaseUser.uid, (thread) => {
+      setUnreadChatCount(thread?.unreadForUser ?? 0);
+    });
+    return () => unsub();
+  }, [firebaseUser?.uid]);
 
   // Subscribe to live Admin Game & Item Catalog overrides
   useEffect(() => {
@@ -1086,7 +1140,11 @@ export default function App() {
             )}
 
             {activeView === 'guide' && (
-              <GuideView onBack={() => navigateTo('home')} onNavigate={navigateTo} />
+              <GuideView
+                guideConfig={guideConfig}
+                onBack={() => navigateTo('home')}
+                onNavigate={navigateTo}
+              />
             )}
 
             {activeView === 'support' && (
@@ -1097,6 +1155,16 @@ export default function App() {
                 onBack={() => navigateTo('home')}
                 onCopySuccess={(msg) => showToast('info', msg)}
                 onSubmitTicket={handleSubmitTicket}
+              />
+            )}
+
+            {activeView === 'admin-chat' && (
+              <AdminChatView
+                uid={firebaseUser?.uid || null}
+                account={account}
+                presence={adminChatPresence}
+                onBack={() => navigateTo('home')}
+                onNavigate={navigateTo}
               />
             )}
 
@@ -1131,7 +1199,10 @@ export default function App() {
       <SideMenuDrawer
         isOpen={menuOpen}
         activeView={activeView}
+        gamesCount={gamesOnlyCatalog.length}
+        socialCount={socialCatalog.length}
         hasUnreadNotice={hasUnreadNotice}
+        unreadChatCount={unreadChatCount}
         soundEnabled={soundEnabledState}
         onClose={() => setMenuOpen(false)}
         onNavigate={navigateTo}
@@ -1148,10 +1219,44 @@ export default function App() {
         }}
       />
 
+      {/* Floating Rounded Admin Chat Button (Visible on every customer screen) */}
+      {!showIntroVideo && activeView !== 'admin-chat' && (
+        <button
+          type="button"
+          onClick={() => navigateTo('admin-chat')}
+          aria-label="Admin Chat ဖွင့်မည်"
+          className="apple-press fixed bottom-[88px] right-3.5 lg:bottom-6 lg:right-6 z-30 inline-flex items-center gap-2 pl-1.5 pr-3.5 py-1.5 rounded-full apple-glass-surface border border-[#FACC15]/55 hover:border-[#FACC15] shadow-[0_10px_28px_rgba(0,0,0,0.55)] cursor-pointer"
+        >
+          <span className="relative w-7 h-7 rounded-full overflow-hidden border border-yellow-400/50 bg-black shrink-0">
+            <img
+              src={ADMIN_CHAT_AVATAR_PATH}
+              alt="HJN Admin"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            <span
+              className={`absolute bottom-0 right-0 w-2 h-2 rounded-full ring-1 ring-black ${
+                adminChatPresence.online ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+            />
+          </span>
+          <MessageCircle className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+          <span className="text-xs font-bold text-[#F8FAFC] whitespace-nowrap">
+            Admin Chat
+          </span>
+          {unreadChatCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full apple-glass-yellow text-[#06070A] font-mono text-[10px] font-bold">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
+        </button>
+      )}
+
       {!showIntroVideo && (
         <NotificationModal
           mode={notifMode}
           accountName={account?.name}
+          welcomeImageUrl={guideConfig.welcomeImageUrl}
           onSkip={handleNotificationSkip}
           onHideToday={handleHideNotifToday}
           onStartRegister={() => {

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @font-face {
   font-family: "Myanmar Sagar";
@@ -9,11 +10,11 @@
 }
 
 @theme {
-  --font-brand: "Oxanium", "Outfit", "Noto Sans Myanmar", sans-serif;
-  --font-display: "Outfit", "Plus Jakarta Sans", "Noto Sans Myanmar", sans-serif;
-  --font-sans: "Plus Jakarta Sans", "Noto Sans Myanmar", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-brand: "Oxanium", "Plus Jakarta Sans", "Noto Sans Myanmar", "Myanmar Sagar", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Noto Sans Myanmar", "Myanmar Sagar", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Myanmar", "Myanmar Sagar", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-price: "Outfit", "Plus Jakarta Sans", "Noto Sans Myanmar", sans-serif;
+  --font-price: "Oxanium", "Plus Jakarta Sans", "Noto Sans Myanmar", sans-serif;
 }
 
 @layer base {
@@ -26,12 +27,13 @@
     overscroll-behavior-y: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
     background-color: #030305;
     letter-spacing: 0.01em;
-    line-height: 1.56;
+    line-height: 1.62;
   }
 
   :focus-visible {
@@ -46,20 +48,20 @@
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
-    line-height: 1.32;
+    letter-spacing: -0.018em;
+    line-height: 1.38;
     text-wrap: balance;
   }
 
   .font-brand {
     font-family: var(--font-brand);
-    letter-spacing: 0.01em;
+    letter-spacing: 0.015em;
   }
 
   .font-price {
     font-family: var(--font-price);
     font-variant-numeric: tabular-nums lining-nums;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.01em;
   }
 
   .tabular-nums {
@@ -98,14 +100,13 @@
 
 .esports-yellow-gradient,
 .apple-glass-yellow {
+  background-color: #FACC15;
   background-image: linear-gradient(
     135deg,
-    rgba(255, 245, 130, 0.98) 0%,
-    rgba(250, 204, 21, 0.96) 50%,
-    rgba(234, 179, 8, 0.97) 100%
+    rgba(255, 245, 130, 0.99) 0%,
+    rgba(250, 204, 21, 0.98) 50%,
+    rgba(234, 179, 8, 0.99) 100%
   );
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.62),
     inset 0 -1px 0 0 rgba(161, 98, 7, 0.25),
@@ -123,6 +124,15 @@
   box-shadow:
     inset 0 1px 0 0 rgba(253, 224, 71, 0.28),
     0 4px 16px -8px rgba(250, 204, 21, 0.22);
+}
+
+/* Prevent Android Chromium nested backdrop-filter compositor glitches (blank/invisible buttons & tabs) */
+.apple-glass-surface .apple-glass-panel,
+.esports-card-surface .apple-glass-panel,
+.apple-glass-surface .apple-glass-yellow-tint,
+.esports-card-surface .apple-glass-yellow-tint {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .apple-press {
@@ -546,15 +556,46 @@ html[data-theme="light"] .bg-white\/\[0\.12\] {
 html[data-theme="light"] .bg-\[\#0B0D14\]\/95,
 html[data-theme="light"] .bg-\[\#0B0D14\]\/90,
 html[data-theme="light"] .bg-\[\#0B0D12\],
-html[data-theme="light"] .bg-\[\#07080C\] {
-  background-color: rgba(255, 255, 255, 0.90) !important;
+html[data-theme="light"] .bg-\[\#0B0C10\],
+html[data-theme="light"] .bg-\[\#0D0F15\],
+html[data-theme="light"] .bg-\[\#07080C\],
+html[data-theme="light"] .bg-\[\#07080C\]\/75 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
 }
 
 html[data-theme="light"] .bg-black\/35,
 html[data-theme="light"] .bg-black\/40,
 html[data-theme="light"] .bg-black\/45,
 html[data-theme="light"] .bg-black\/50 {
-  background-color: rgba(241, 245, 249, 0.88) !important;
+  background-color: rgba(241, 245, 249, 0.90) !important;
+}
+
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html[data-theme="light"] .text-amber-100\/90,
+html[data-theme="light"] .text-amber-200,
+html[data-theme="light"] .text-amber-300 {
+  color: #92400E !important;
+}
+
+html[data-theme="light"] .text-red-300,
+html[data-theme="light"] .text-red-400 {
+  color: #B91C1C !important;
+}
+
+html[data-theme="light"] .border-yellow-400\/25,
+html[data-theme="light"] .border-yellow-400\/30,
+html[data-theme="light"] .border-yellow-400\/35 {
+  border-color: rgba(161, 98, 7, 0.24) !important;
+}
+
+html[data-theme="light"] option {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
 }
 
 html[data-theme="light"] .ring-\[\#07080C\] {
@@ -565,7 +606,8 @@ html[data-theme="light"] .ring-offset-\[\#050609\] {
   --tw-ring-offset-color: #F4F5F7 !important;
 }
 
-html[data-theme="light"] .divide-white\/\[0\.06\] > :not(:first-child) {
+html[data-theme="light"] .divide-white\/\[0\.06\] > :not(:first-child),
+html[data-theme="light"] .divide-white\/\[0\.08\] > :not(:first-child) {
   border-color: rgba(15, 23, 42, 0.08) !important;
 }
 
@@ -575,6 +617,11 @@ html[data-theme="light"] textarea {
   background-color: rgba(255, 255, 255, 0.96) !important;
   color: #0F172A !important;
   border-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #64748B !important;
 }
 
 @keyframes glassShimmer {

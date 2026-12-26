@@ -104,7 +104,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-5">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-5">
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center gap-3">
         <button
           type="button"

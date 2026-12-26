@@ -67,6 +67,8 @@ export interface PlayerLookupApiResult {
   error?: string;
   source?: string;
   formatOnly?: boolean;
+  liveLookupAvailable?: boolean;
+  notice?: string;
   isFirstRecharge?: boolean;
   doubleDiamonds?: Array<{ label: string; available: boolean }>;
   weeklyPassAvailable?: boolean;
@@ -107,6 +109,8 @@ export interface MmkSyncGameResult {
   slug: string;
   syncedAt: string;
   matchedCount: number;
+  serverUpdatesCount?: number;
+  syncedServers?: string[];
   totalScraped: number;
   changes: Array<{
     gameId: string;
@@ -1167,6 +1171,30 @@ export async function confirmAdminPasscodeReset(
   return parseJsonResponse<{ ok: boolean; message: string }>(res);
 }
 
+export async function changeAdminPasscode(
+  params: {
+    currentPasscode: string;
+    newPasscode: string;
+    confirmPasscode: string;
+  },
+  idToken?: string
+): Promise<{ ok: boolean; message: string }> {
+  const token = idToken || (await auth.currentUser?.getIdToken());
+  if (!token) {
+    throw new Error('Admin Authentication လိုအပ်ပါသည်။');
+  }
+  const res = await fetch('/api/admin/passcode/change', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(params),
+  });
+  return parseJsonResponse<{ ok: boolean; message: string }>(res);
+}
+
 export async function verifyAdminIdentityOnServer(
   idToken?: string
 ): Promise<{ isAdmin: boolean; role?: string; hasActiveSession: boolean }> {
@@ -1275,4 +1303,61 @@ export async function uploadApkToServer(
     xhr.send(file);
   });
 }
+
+export interface GameCheckerAdminConfig {
+  configured: boolean;
+  source: 'env' | 'db' | 'none';
+  keyPreview: string | null;
+  host: string;
+  updatedAt?: string | null;
+  testOk?: boolean;
+  testStatus?: number | null;
+  testMessage?: string | null;
+  enabledGamesCount?: number | null;
+}
+
+export async function fetchGameCheckerAdminConfig(
+  idToken?: string
+): Promise<GameCheckerAdminConfig> {
+  const token = idToken || (await auth.currentUser?.getIdToken());
+  if (!token) throw new Error('Admin Authentication လိုအပ်ပါသည်။');
+  const res = await fetch('/api/admin/game-checker-config', {
+    method: 'GET',
+    credentials: 'include',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonResponse<GameCheckerAdminConfig>(res);
+}
+
+export async function saveGameCheckerAdminConfig(
+  params: { apiKey: string; host?: string },
+  idToken?: string
+): Promise<GameCheckerAdminConfig> {
+  const token = idToken || (await auth.currentUser?.getIdToken());
+  if (!token) throw new Error('Admin Authentication လိုအပ်ပါသည်။');
+  const res = await fetch('/api/admin/game-checker-config', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(params),
+  });
+  return parseJsonResponse<GameCheckerAdminConfig>(res);
+}
+
+export async function clearGameCheckerAdminConfig(
+  idToken?: string
+): Promise<GameCheckerAdminConfig> {
+  const token = idToken || (await auth.currentUser?.getIdToken());
+  if (!token) throw new Error('Admin Authentication လိုအပ်ပါသည်။');
+  const res = await fetch('/api/admin/game-checker-config', {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonResponse<GameCheckerAdminConfig>(res);
+}
+
 

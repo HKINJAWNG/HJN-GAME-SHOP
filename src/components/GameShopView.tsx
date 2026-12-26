@@ -353,7 +353,8 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
     if (!playerId && gameSavedIds[0]) {
       setPlayerId(gameSavedIds[0].playerId);
       setZoneId(gameSavedIds[0].zoneId ?? '');
-      setVerifiedPlayerName(gameSavedIds[0].playerName ?? null);
+      setVerifiedPlayerName(null);
+      setLookupDetails(null);
     }
   };
 
@@ -711,7 +712,7 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
   const q = itemSearch.trim().toLowerCase();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-4">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       {/* Top Game / Social Service Banner */}
       <div className="relative h-36 sm:h-44 rounded-[22px] overflow-hidden border border-white/[0.15] apple-glass-surface shadow-[0_18px_40px_rgba(0,0,0,0.65)]">
         {isSocial ? (
@@ -763,161 +764,176 @@ export const GameShopView: React.FC<GameShopViewProps> = ({
         </div>
       </div>
 
-      {/* Server & Player ID Quick-Check Card */}
-      <div className="p-4 rounded-[22px] apple-glass-surface border border-yellow-400/25 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl apple-glass-yellow-tint border border-yellow-400/35 flex items-center justify-center text-[#FACC15] shrink-0">
-              <Server className="w-4 h-4" />
+      {/* Server Holder Box (Reference Layout x HJN Obsidian + Gold Apple SaaS) */}
+      <div className="space-y-3">
+        <div className="p-4 sm:p-5 rounded-[26px] apple-glass-surface border border-[#FACC15]/45 shadow-[0_14px_38px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.12)] space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl apple-glass-yellow-tint border border-[#FACC15]/35 flex items-center justify-center text-[#FACC15] shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+                <Server className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-brand text-base sm:text-lg font-extrabold text-[#F8FAFC] leading-tight truncate">
+                  {isSocial ? 'Service ရွေးပါ' : 'Server ရွေးပါ'}
+                </div>
+                <div className="text-xs text-[#94A3B8] mt-0.5 truncate">
+                  {isSocial
+                    ? game.deliveryNote
+                    : 'မိမိဝယ်ယူလိုသည့်ဆာဗာကို ရွေးပါ'}
+                </div>
+              </div>
             </div>
-            <div>
-              <div className="text-sm font-bold text-[#F8FAFC]">
-                {isSocial ? 'Plan / Service အမျိုးအစား ရွေးပါ' : 'Server ရွေးပါ'}
-              </div>
-              <div className="text-[11px] text-[#94A3B8]">
-                {isSocial
-                  ? game.deliveryNote
-                  : 'Server အလိုက် ဈေးနှုန်းနှင့် Player ID ကို စစ်ဆေးပါ'}
-              </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {!isSocial && onOpenIdChecker && (
+                <button
+                  type="button"
+                  onClick={onOpenIdChecker}
+                  aria-label="ID စစ်မည်"
+                  className="hidden sm:inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full text-xs font-bold apple-glass-panel text-[#FACC15] border border-[#FACC15]/30 hover:border-[#FACC15]/70 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>ID စစ်မည်</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowItemSearch((prev) => !prev)}
+                aria-label="Item ရှာရန်"
+                className={`w-10 h-10 rounded-full apple-glass-panel border flex items-center justify-center cursor-pointer transition-colors ${
+                  showItemSearch
+                    ? 'border-[#FACC15]/70 text-[#FACC15]'
+                    : 'border-white/[0.14] text-[#CBD5E1] hover:text-[#FACC15] hover:border-[#FACC15]/55'
+                }`}
+              >
+                <Search className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Home သို့ ပြန်ရန်"
+                className="w-10 h-10 rounded-full apple-glass-panel border border-white/[0.14] flex items-center justify-center text-[#FACC15] hover:border-[#FACC15]/70 cursor-pointer transition-colors"
+              >
+                <Home className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!isSocial && onOpenIdChecker && (
+          {showItemSearch && (
+            <input
+              type="search"
+              value={itemSearch}
+              onChange={(e) => setItemSearch(e.target.value)}
+              placeholder="Item အမည် ရှာရန် (ဥပမာ - Weekly Pass, 60 UC)..."
+              className="w-full px-4 py-2.5 rounded-2xl apple-glass-panel border border-[#FACC15]/35 focus:border-[#FACC15] text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none"
+            />
+          )}
+
+          {/* Multi-row rounded server pill chips */}
+          <div className="flex flex-wrap gap-2.5">
+            {(game.serverOptions ?? [{ name: 'Global', flag: '🌐' }]).map((srv) => {
+              const active = selectedServer === srv.name;
+              return (
+                <button
+                  key={srv.name}
+                  type="button"
+                  onClick={() => setSelectedServer(srv.name)}
+                  className={`inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-2xl text-xs sm:text-[13px] transition-all cursor-pointer whitespace-nowrap border ${
+                    active
+                      ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] font-extrabold shadow-[0_6px_20px_rgba(250,204,21,0.28)]'
+                      : 'apple-glass-panel text-[#E2E8F0] border-white/[0.12] hover:border-[#FACC15]/55 hover:text-[#FACC15] font-semibold'
+                  }`}
+                >
+                  {srv.flag && (
+                    <span aria-hidden="true" className="text-sm leading-none">
+                      {srv.flag}
+                    </span>
+                  )}
+                  <span>{srv.name}</span>
+                  {active && <span className="font-black leading-none">✓</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          {!isSocial && onOpenIdChecker && (
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08] text-[11px] text-[#94A3B8]">
+              <span className="leading-snug truncate sm:whitespace-normal">
+                {game.serverOptions && game.serverOptions.length > 1
+                  ? 'မိမိ Game Account Server ကို ID Checker ဖြင့် တိုက်ရိုက်စစ်နိုင်ပါသည်။'
+                  : 'Game ID & Player Name ကို တိုက်ရိုက်စစ်ဆေးနိုင်ပါသည်။'}
+              </span>
               <button
                 type="button"
                 onClick={onOpenIdChecker}
-                aria-label="ID စစ်မည်"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold apple-glass-panel text-[#FACC15] border border-white/[0.14] hover:border-[#FACC15]/60 transition-all cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 font-bold text-[#FACC15] hover:underline whitespace-nowrap cursor-pointer shrink-0"
               >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>ID စစ်မည်</span>
+                <UserCheck className="w-3.5 h-3.5 sm:hidden" />
+                <span>ID စစ်မည် →</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowItemSearch((prev) => !prev)}
-              aria-label="Item ရှာရန်"
-              className="w-8 h-8 rounded-full apple-glass-panel border border-white/[0.14] flex items-center justify-center text-[#CBD5E1] hover:text-[#FACC15] cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="Home သို့ ပြန်ရန်"
-              className="w-8 h-8 rounded-full apple-glass-panel border border-white/[0.14] flex items-center justify-center text-[#FACC15] hover:border-[#FACC15]/60 cursor-pointer"
-            >
-              <Home className="w-4 h-4" />
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
-        {showItemSearch && (
-          <input
-            type="search"
-            value={itemSearch}
-            onChange={(e) => setItemSearch(e.target.value)}
-            placeholder="Item အမည် ရှာရန် (ဥပမာ - Weekly Pass, 60 UC)..."
-            className="w-full px-3.5 py-2.5 rounded-xl apple-glass-panel border border-white/[0.14] focus:border-[#FACC15] text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none"
-          />
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {(game.serverOptions ?? [{ name: 'Global', flag: '🌐' }]).map((srv) => {
-            const active = selectedServer === srv.name;
-            return (
-              <button
-                key={srv.name}
-                type="button"
-                onClick={() => setSelectedServer(srv.name)}
-                className={`esports-chamfer-btn inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'apple-glass-yellow text-[#06070A] font-extrabold shadow-[0_6px_18px_rgba(250,204,21,0.28)]'
-                    : 'apple-glass-panel text-[#CBD5E1] hover:text-[#FACC15]'
-                }`}
-              >
-                {srv.flag && <span aria-hidden="true">{srv.flag}</span>}
-                <span>{srv.name}</span>
-                {active && <span>✓</span>}
-              </button>
-            );
-          })}
-        </div>
-
-        {game.serverOptions && game.serverOptions.length > 1 && !isSocial && onOpenIdChecker && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl apple-glass-panel border border-white/[0.08] text-[11px] text-[#CBD5E1]">
-            <span className="leading-relaxed">
-              ကိုယ့် Game Account ဘယ် Server ဖြစ်တယ်ဆိုတာ မသိပါက ID Checker ဖြင့် စစ်ဆေးနိုင်ပါသည်။
-            </span>
+        {/* Horizontal Category Section Pills (Directly Beneath Server Box) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar flex-1 min-w-0">
             <button
               type="button"
-              onClick={onOpenIdChecker}
-              className="font-semibold text-[#FACC15] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+              onClick={() => setActiveSection('ALL')}
+              className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-extrabold tracking-wide border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeSection === 'ALL'
+                  ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] shadow-[0_6px_18px_rgba(250,204,21,0.25)]'
+                  : 'apple-glass-panel text-[#E2E8F0] border-white/[0.18] hover:border-[#FACC15]/60'
+              }`}
             >
-              ID စစ်မည် →
+              အားလုံး ({game.packages.length})
             </button>
+            {sections.map((sec) => {
+              const active = activeSection === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setActiveSection(sec)}
+                  className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-extrabold tracking-wide border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] shadow-[0_6px_18px_rgba(250,204,21,0.25)]'
+                      : 'apple-glass-panel text-[#E2E8F0] border-white/[0.18] hover:border-[#FACC15]/60'
+                  }`}
+                >
+                  {sec}
+                </button>
+              );
+            })}
           </div>
-        )}
-      </div>
 
-      {/* Category Segmented Pills + Price Sort Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
-            onClick={() => setActiveSection('ALL')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              activeSection === 'ALL'
-                ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] font-bold'
-                : 'apple-glass-panel text-[#CBD5E1] border-white/[0.12] hover:border-[#FACC15]'
+            onClick={() =>
+              setPriceSort((prev) =>
+                prev === 'default' ? 'asc' : prev === 'asc' ? 'desc' : 'default'
+              )
+            }
+            aria-label="ဈေးနှုန်း စီစဉ်ရန်"
+            className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full text-[11px] font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              priceSort !== 'default'
+                ? 'apple-glass-yellow-tint border-[#FACC15] text-[#FACC15]'
+                : 'apple-glass-panel border-white/[0.14] text-[#CBD5E1] hover:border-[#FACC15]'
             }`}
           >
-            အားလုံး ({game.packages.length})
+            <ArrowUpDown className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">
+              {priceSort === 'default'
+                ? 'ဈေးနှုန်း: မူလ'
+                : priceSort === 'asc'
+                ? 'ဈေးအနည်း -> များ'
+                : 'ဈေးအများ -> နည်း'}
+            </span>
           </button>
-          {sections.map((sec) => {
-            const active = activeSection === sec;
-            return (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => setActiveSection(sec)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] font-bold'
-                    : 'apple-glass-panel text-[#CBD5E1] border-white/[0.12] hover:border-[#FACC15]'
-                }`}
-              >
-                {sec}
-              </button>
-            );
-          })}
         </div>
-
-        <button
-          type="button"
-          onClick={() =>
-            setPriceSort((prev) =>
-              prev === 'default' ? 'asc' : prev === 'asc' ? 'desc' : 'default'
-            )
-          }
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold border whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer transition-colors ${
-            priceSort !== 'default'
-              ? 'apple-glass-yellow-tint border-[#FACC15] text-[#FACC15]'
-              : 'apple-glass-panel border-white/[0.12] text-[#CBD5E1] hover:border-[#FACC15]'
-          }`}
-        >
-          <ArrowUpDown className="w-3 h-3" />
-          <span>
-            {priceSort === 'default'
-              ? 'ဈေးနှုန်း: မူလ'
-              : priceSort === 'asc'
-              ? 'ဈေးအနည်း -> များ'
-              : 'ဈေးအများ -> နည်း'}
-          </span>
-        </button>
       </div>
 
       {/* Esports UI x Apple Glass Chamfered Item Holders */}

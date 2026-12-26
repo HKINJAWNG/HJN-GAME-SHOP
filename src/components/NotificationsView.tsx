@@ -53,7 +53,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16">
       <div className="rounded-[24px] apple-glass-surface border border-white/[0.14] p-4 space-y-4">
         {/* Top Row: Back circle + Messages | Update Apple Segmented Pill */}
         <div className="flex items-center gap-3">

@@ -18,7 +18,9 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   adminEmailToKey,
   BOOTSTRAP_OWNER_EMAILS,
+  BOOTSTRAP_SUPER_ADMIN_EMAILS,
   isAdminRole,
+  isOwnerOrSuperAdmin,
   normalizeAdminEmail,
   type ActiveAdminProfile,
   type AdminAllowlistEntry,
@@ -38,6 +40,11 @@ function tsToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
+export function isBootstrapSuperAdminEmail(email?: string | null): boolean {
+  const norm = normalizeAdminEmail(email || '');
+  return BOOTSTRAP_SUPER_ADMIN_EMAILS.includes(norm);
+}
+
 export function isBootstrapOwnerEmail(email?: string | null): boolean {
   const norm = normalizeAdminEmail(email || '');
   return BOOTSTRAP_OWNER_EMAILS.includes(norm);
@@ -45,9 +52,10 @@ export function isBootstrapOwnerEmail(email?: string | null): boolean {
 
 /**
  * Resolves the signed-in user's live Admin profile directly from Firestore RBAC:
- * 1. Bootstrap owner emails (`evankumreng1965@gmail.com`, `hjngameshop@gmail.com`) -> `owner`
- * 2. Otherwise checks `/adminAllowlist/{emailKey}` (MUST be active: true)
- * 3. Ensures `/admins/{uid}` is synced with the exact Owner-assigned role so rules match live!
+ * 1. Bootstrap super admin email -> `super_admin` (exclusive Admin Passcode change/reset rights)
+ * 2. Bootstrap owner email -> `owner` (full store operations except Admin Passcode change/reset)
+ * 3. Otherwise checks `/adminAllowlist/{emailKey}` (MUST be active: true)
+ * 4. Ensures `/admins/{uid}` is synced with the exact role so rules match live!
  */
 export async function resolveAndActivateAdminProfile(
   user: User | null
@@ -56,13 +64,15 @@ export async function resolveAndActivateAdminProfile(
   const email = normalizeAdminEmail(user.email);
   const emailKey = adminEmailToKey(email);
 
-  // Fast path: bootstrap owner emails
-  if (isBootstrapOwnerEmail(email)) {
+  // Fast path: bootstrap super admin & owner emails
+  if (isBootstrapSuperAdminEmail(email) || isBootstrapOwnerEmail(email)) {
+    const resolvedRole: AdminRole = isBootstrapSuperAdminEmail(email) ? 'super_admin' : 'owner';
     const profile: ActiveAdminProfile = {
       uid: user.uid,
       email,
-      displayName: user.displayName || 'HJN Owner',
-      role: 'owner',
+      displayName:
+        user.displayName || (resolvedRole === 'super_admin' ? 'HJN Super Admin' : 'HJN Owner'),
+      role: resolvedRole,
       active: true,
     };
     // Best-effort sync of /admins/{uid} doc for role-aware queries
@@ -73,7 +83,7 @@ export async function resolveAndActivateAdminProfile(
           uid: user.uid,
           email,
           displayName: profile.displayName.slice(0, 80),
-          role: 'owner',
+          role: resolvedRole,
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -81,7 +91,7 @@ export async function resolveAndActivateAdminProfile(
         { merge: true }
       );
     } catch {
-      // Owner is authorized by verified email in rules even if doc write is skipped
+      // Authorized by verified email in rules even if doc write is skipped
     }
     return profile;
   }
@@ -312,9 +322,8 @@ export function subscribeAdminAuditLogs(
   onUpdate: (logs: AdminAuditLogEntry[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  const q =
-    actor.role === 'owner'
-      ? query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(200))
+  const q = isOwnerOrSuperAdmin(actor.role)
+    ? query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(200))
       : query(
           collection(db, 'adminAuditLogs'),
           where('actorUid', '==', actor.uid),

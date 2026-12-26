@@ -13,6 +13,8 @@ export interface PlayerLookupResult {
   error?: string;
   source?: string;
   formatOnly?: boolean;
+  liveLookupAvailable?: boolean;
+  notice?: string;
   isFirstRecharge?: boolean;
   doubleDiamonds?: DoubleDiamondOffer[];
   weeklyPassAvailable?: boolean;
@@ -25,7 +27,7 @@ export async function lookupPlayerProfileAsync(
   zoneId?: string,
   requiresZoneId?: boolean,
   serverRegion?: string,
-  savedGameIds: SavedGameId[] = []
+  _savedGameIds: SavedGameId[] = []
 ): Promise<PlayerLookupResult> {
   const cleanId = playerId.trim();
   const cleanZone = (zoneId ?? '').trim();
@@ -60,14 +62,6 @@ export async function lookupPlayerProfileAsync(
     };
   }
 
-  const savedMatch = savedGameIds.find(
-    (item) =>
-      item.gameId === gameId &&
-      item.playerId.toLowerCase() === cleanId.toLowerCase() &&
-      (!requiresZoneId || (item.zoneId ?? '').toLowerCase() === cleanZone.toLowerCase())
-  );
-
-  // For MLBB: ALWAYS query live server API so IGN, 2x Double Diamond eligibility, and Weekly Pass limit are authoritative
   try {
     const apiRes = await lookupPlayerProfileFromServer({
       gameId,
@@ -76,24 +70,9 @@ export async function lookupPlayerProfileAsync(
       serverRegion,
     });
 
-    if (gameId === 'mlbb') {
-      return apiRes;
-    }
-
-    // For non-MLBB games, reuse user's previously saved playerName if present, otherwise return formatOnly verified
-    return {
-      ...apiRes,
-      playerName: apiRes.playerName || savedMatch?.playerName,
-    };
+    // Return ONLY authoritative live server response — never substitute cached/saved names as live IGNs.
+    return apiRes;
   } catch (err) {
-    if (gameId !== 'mlbb' && savedMatch?.playerName) {
-      return {
-        found: true,
-        playerName: savedMatch.playerName,
-        regionLabel: serverRegion ?? 'Global',
-        source: 'saved-id',
-      };
-    }
     return {
       found: false,
       error:

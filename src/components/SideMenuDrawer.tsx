@@ -4,22 +4,12 @@ import {
   Home,
   Wallet,
   Bell,
-  Headphones,
+  MessageCircle,
   ShoppingBag,
   BookOpen,
   User,
-  Smartphone,
   Volume2,
   VolumeX,
-  Trophy,
-  Gift,
-  FileText,
-  Lock,
-  Trash2,
-  UserCheck,
-  Gamepad2,
-  Sparkles,
-  RotateCw,
 } from 'lucide-react';
 import { AppView } from './TopBar';
 import { BRAND_LOGO_PATH } from '../data/shopData';
@@ -27,11 +17,14 @@ import { BRAND_LOGO_PATH } from '../data/shopData';
 interface SideMenuDrawerProps {
   isOpen: boolean;
   activeView: AppView;
+  gamesCount?: number;
+  socialCount?: number;
   hasUnreadNotice?: boolean;
+  unreadChatCount?: number;
   soundEnabled?: boolean;
   onClose: () => void;
   onNavigate: (view: AppView) => void;
-  onOpenPlatforms: () => void;
+  onOpenPlatforms?: () => void;
   onReplayIntro?: () => void;
   onToggleSound?: () => void;
 }
@@ -40,20 +33,25 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   isOpen,
   activeView,
   hasUnreadNotice = false,
+  unreadChatCount = 0,
   soundEnabled = true,
   onClose,
   onNavigate,
-  onOpenPlatforms,
   onReplayIntro,
   onToggleSound,
 }) => {
   if (!isOpen) return null;
 
-  const menuItems = [
+  const menuItems: Array<{
+    id: AppView;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    badge?: string;
+    action: () => void;
+  }> = [
     { id: 'home', label: 'Home', icon: Home, action: () => onNavigate('home') },
-    { id: 'all-games', label: 'Available Games (9)', icon: Gamepad2, action: () => onNavigate('all-games') },
-    { id: 'social', label: 'Social & App Services (9)', icon: Sparkles, action: () => onNavigate('social') },
     { id: 'wallet', label: 'ငွေသွင်းရန်', icon: Wallet, action: () => onNavigate('wallet') },
+    { id: 'orders', label: 'အော်ဒါနှင့် မှတ်တမ်း', icon: ShoppingBag, action: () => onNavigate('orders') },
     {
       id: 'notifications',
       label: 'အသိပေးချက်များ',
@@ -61,36 +59,15 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
       badge: hasUnreadNotice ? 'New' : undefined,
       action: () => onNavigate('notifications'),
     },
-    {
-      id: 'support',
-      label: 'Admin နှင့်စကားပြောရန် (24/7)',
-      icon: Headphones,
-      action: () => onNavigate('support'),
-    },
-    { id: 'orders', label: 'အော်ဒါ & မှတ်တမ်းများ', icon: ShoppingBag, action: () => onNavigate('orders') },
-    {
-      id: 'id-checker',
-      label: 'Game ID စစ်မည် & Calculators',
-      icon: UserCheck,
-      action: () => onNavigate('id-checker'),
-    },
-    { id: 'lucky-spin', label: 'Lucky Spin (Daily Free)', icon: RotateCw, action: () => onNavigate('lucky-spin') },
-    { id: 'leaderboard', label: 'Leaderboard (Top Rankings)', icon: Trophy, action: () => onNavigate('leaderboard') },
-    { id: 'invite', label: 'Invite & Earn', icon: Gift, action: () => onNavigate('invite') },
-    { id: 'guide', label: 'အသုံးပြုနည်း User Guide', icon: BookOpen, action: () => onNavigate('guide') },
     { id: 'account', label: 'Account', icon: User, action: () => onNavigate('account') },
+    { id: 'guide', label: 'အသုံးပြုနည်း User Guide', icon: BookOpen, action: () => onNavigate('guide') },
     {
-      id: 'platforms',
-      label: 'Android APK · iOS & Web',
-      icon: Smartphone,
-      action: () => {
-        onClose();
-        onOpenPlatforms();
-      },
+      id: 'admin-chat',
+      label: 'Admin နှင့်စကားပြောရန်',
+      icon: MessageCircle,
+      badge: unreadChatCount > 0 ? String(unreadChatCount) : undefined,
+      action: () => onNavigate('admin-chat'),
     },
-    { id: 'privacy', label: 'Privacy Policy', icon: Lock, action: () => onNavigate('privacy') },
-    { id: 'terms', label: 'Terms & Conditions', icon: FileText, action: () => onNavigate('terms') },
-    { id: 'account-deletion', label: 'Delete Account', icon: Trash2, action: () => onNavigate('account-deletion') },
   ];
 
   return (
@@ -130,8 +107,8 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
             </button>
           </div>
 
-          {/* Apple Glass Menu List */}
-          <div className="space-y-2">
+          {/* Simplified 7-Button Menu List */}
+          <nav aria-label="Menu Items" className="space-y-2">
             {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.id;
@@ -140,27 +117,33 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                   key={item.id}
                   type="button"
                   onClick={item.action}
-                  className={`relative w-full p-2.5 rounded-2xl border flex items-center gap-3 text-left transition-all cursor-pointer ${
+                  className={`apple-press relative w-full p-3 rounded-2xl border flex items-center gap-3 text-left transition-all cursor-pointer ${
                     isActive
                       ? 'apple-glass-yellow-tint border-[#FACC15]/70'
                       : 'apple-glass-panel border-white/[0.1] hover:border-yellow-400/45'
                   }`}
                 >
-                  <span className="w-8 h-8 rounded-xl apple-glass-yellow-tint border border-yellow-400/25 flex items-center justify-center shrink-0">
-                    <Icon className="w-4 h-4 text-[#FACC15]" />
+                  <span
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                      isActive
+                        ? 'apple-glass-yellow border-[#FACC15] text-[#06070A]'
+                        : 'apple-glass-yellow-tint border-yellow-400/25 text-[#FACC15]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
                   </span>
-                  <span className="text-xs sm:text-sm font-medium text-[#F8FAFC] truncate">
+                  <span className="text-sm font-semibold text-[#F8FAFC] leading-snug py-0.5 truncate">
                     {item.label}
                   </span>
                   {item.badge && (
-                    <span className="ml-auto px-1.5 py-0.5 rounded-full apple-glass-yellow text-[#06070A] font-mono text-[9px] font-bold">
+                    <span className="ml-auto px-2 py-0.5 rounded-full apple-glass-yellow text-[#06070A] font-mono text-[10px] font-bold">
                       {item.badge}
                     </span>
                   )}
                 </button>
               );
             })}
-          </div>
+          </nav>
         </div>
 
         <div className="pt-4 mt-4 border-t border-white/[0.1] space-y-2.5 text-[11px] text-[#94A3B8]">

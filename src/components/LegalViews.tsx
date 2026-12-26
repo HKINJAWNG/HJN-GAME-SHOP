@@ -102,7 +102,7 @@ const TERMS_SECTIONS = [
 
 export const PrivacyPolicyView: React.FC<LegalViewProps> = ({ onBack }) => {
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
@@ -140,7 +140,7 @@ export const PrivacyPolicyView: React.FC<LegalViewProps> = ({ onBack }) => {
 
 export const TermsView: React.FC<LegalViewProps> = ({ onBack }) => {
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
@@ -242,7 +242,7 @@ export const AccountDeletionView: React.FC<AccountDeletionViewProps> = ({
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       <div className="rounded-[24px] p-4 sm:p-5 bg-red-500/15 border border-red-400/35 text-[#F8FAFC] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button

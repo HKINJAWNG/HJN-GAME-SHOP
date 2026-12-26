@@ -128,26 +128,18 @@ export const PlatformModal: React.FC<PlatformModalProps> = ({
                 )}
 
                 {hasApkReady ? (
-                  <button
-                    type="button"
+                  <a
+                    href={apkConfig?.apkUrl}
+                    download={apkConfig?.fileName || 'HJN-GAME-SHOP.apk'}
+                    rel="noopener noreferrer"
                     onClick={() => {
-                      if (onDirectApkDownload) {
-                        onDirectApkDownload();
-                      } else if (apkConfig?.apkUrl) {
-                        const a = document.createElement('a');
-                        a.href = apkConfig.apkUrl;
-                        a.download = apkConfig.fileName || 'HJN-GAME-SHOP.apk';
-                        a.rel = 'noopener noreferrer';
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                      }
+                      if (onDirectApkDownload) onDirectApkDownload();
                     }}
-                    className="w-full py-3 px-4 rounded-full apple-glass-yellow text-xs sm:text-sm font-extrabold text-[#06070A] hover:brightness-110 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="apple-press w-full py-3 px-4 rounded-full apple-glass-yellow text-xs sm:text-sm font-extrabold text-[#06070A] hover:brightness-110 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     <span>APK Download &amp; Install လုပ်မည်</span>
-                  </button>
+                  </a>
                 ) : (
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200 leading-relaxed">
                     Admin Panel မှ APK ဖိုင် Upload မတင်ရသေးပါ။ တင်ပြီးသည်နှင့် Browser မှ

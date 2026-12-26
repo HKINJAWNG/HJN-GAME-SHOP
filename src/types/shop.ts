@@ -471,3 +471,56 @@ export interface LuckySpinRecord {
   prizeAmount: number;
   spunAt: string;
 }
+
+export type GuideCategoryKey = 'account' | 'wallet' | 'purchase';
+
+export interface GuideStepItem {
+  id: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  sortOrder: number;
+}
+
+export interface UserGuideConfig {
+  id: 'main';
+  welcomeImageUrl: string;
+  welcomeTitle?: string;
+  welcomeSubtitle?: string;
+  guides: Record<GuideCategoryKey, GuideStepItem[]>;
+  updatedAt?: string;
+  updatedByUid?: string;
+}
+
+export type ChatSenderRole = 'user' | 'admin' | 'ai' | 'system';
+
+export interface ChatMessageRecord {
+  id: string;
+  uid: string;
+  senderRole: ChatSenderRole;
+  senderName: string;
+  text: string;
+  imageUrl?: string;
+  createdAt: string;
+}
+
+export interface ChatThreadRecord {
+  uid: string;
+  accountId: string;
+  userName: string;
+  lastMessageText: string;
+  lastMessageType: 'text' | 'image';
+  lastSenderRole: ChatSenderRole;
+  unreadForAdmin: number;
+  unreadForUser: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminChatPresence {
+  online: boolean;
+  statusText?: string;
+  updatedByEmail?: string;
+  updatedAt?: string;
+}
+

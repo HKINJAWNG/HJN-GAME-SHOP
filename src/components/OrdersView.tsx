@@ -221,7 +221,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-4">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       {/* Apple Yellow Glass Header Card */}
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">

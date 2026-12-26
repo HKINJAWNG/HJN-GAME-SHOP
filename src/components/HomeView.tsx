@@ -241,7 +241,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   ];
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 pb-28 sm:pb-32 space-y-5">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 pb-32 lg:pb-16 space-y-5 sm:space-y-6">
       {/* 1. Flagship Hero Showcase — Pure, crystal-clear swipeable Banner carousel */}
       <section aria-label="Featured Highlights" className="space-y-2">
         <div
@@ -270,7 +270,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             }
           }}
           aria-label={currentBanner?.title || 'HJN GAME SHOP Banner'}
-          className="relative w-full aspect-[16/9] sm:aspect-[21/9] rounded-[24px] overflow-hidden border border-white/[0.12] bg-[#0B0D12] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] cursor-pointer touch-pan-y select-none"
+          className="relative w-full aspect-[16/9] sm:aspect-[21/9] lg:max-h-[420px] rounded-[24px] sm:rounded-[28px] overflow-hidden border border-white/[0.12] bg-[#0B0D12] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] cursor-pointer touch-pan-y select-none"
         >
           <div
             className="flex w-full h-full transition-transform duration-500 ease-out"
@@ -391,7 +391,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {recentOrders.length > 0 && onQuickReorder && (
         <section className="p-3.5 sm:p-4 rounded-2xl apple-glass-surface border border-yellow-400/25 flex items-center justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#FACC15]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#FACC15]">
               <RotateCw className="w-3 h-3 shrink-0" />
               <span>Recent Order · Buy Again</span>
             </div>
@@ -441,7 +441,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-1.5">
               <Zap className="w-4 h-4 text-[#FACC15] fill-[#FACC15]" />
-              <h2 className="font-display text-xs sm:text-sm font-bold text-[#F8FAFC] tracking-wide uppercase">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
                 Flash Deals
               </h2>
             </div>
@@ -538,12 +538,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 items-stretch">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-5 items-stretch">
           {/* Box 1: Game Box */}
           <button
             type="button"
             onClick={() => onNavigate('all-games')}
-            className="group relative overflow-hidden p-3.5 sm:p-5 rounded-[26px] apple-glass-surface border border-white/[0.1] hover:border-[#FACC15]/70 flex flex-col justify-between gap-4 text-left transition-all duration-200 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] shadow-[0_18px_45px_-24px_rgba(0,0,0,0.85)]"
+            className="group relative overflow-hidden p-3 sm:p-5 lg:p-6 rounded-[22px] sm:rounded-[26px] apple-glass-surface border border-white/[0.1] hover:border-[#FACC15]/70 flex flex-col justify-between gap-2.5 sm:gap-4 text-left transition-all duration-200 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] shadow-[0_18px_45px_-24px_rgba(0,0,0,0.85)]"
           >
             <div
               aria-hidden="true"
@@ -554,12 +554,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="pointer-events-none absolute -top-16 -right-16 w-36 h-36 rounded-full bg-yellow-400/[0.06] blur-2xl group-hover:bg-yellow-400/[0.12] transition-colors"
             />
 
-            <div className="relative space-y-3.5 w-full">
-              <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+            <div className="relative space-y-2.5 sm:space-y-3.5 w-full">
+              <div className="grid grid-cols-2 gap-1 sm:gap-2">
                 {gamePreviewItems.map((game) => (
                   <div
                     key={game.id}
-                    className="aspect-square rounded-2xl overflow-hidden bg-black/70 border border-white/[0.08]"
+                    className="aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-black/70 border border-white/[0.08]"
                   >
                     <GameArtwork
                       title={game.title}
@@ -571,23 +571,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ))}
               </div>
 
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-[#FACC15]/90 text-[10px] sm:text-[11px] font-mono tabular-nums whitespace-nowrap">
-                  <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+              <div className="space-y-0.5 sm:space-y-1">
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[#FACC15]/90 text-[10px] sm:text-[11px] font-mono tabular-nums whitespace-nowrap">
+                  <Gamepad2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span className="truncate">{gamesCatalog.length} Games · Instant</span>
                 </div>
-                <h3 className="font-display text-base sm:text-xl font-bold text-[#F8FAFC] leading-tight tracking-tight">
+                <h3 className="font-display text-sm sm:text-xl font-bold text-[#F8FAFC] leading-tight tracking-tight truncate">
                   Game Box
                 </h3>
-                <p className="text-[11px] sm:text-xs text-[#94A3B8] leading-snug line-clamp-2">
+                <p className="text-[10px] sm:text-xs text-[#94A3B8] leading-snug line-clamp-2">
                   MLBB, PUBG, HOK, Free Fire နှင့် အခြား Game များ
                 </p>
               </div>
             </div>
 
-            <div className="relative w-full min-h-[44px] px-3 sm:px-4 py-2.5 rounded-2xl apple-glass-yellow text-[#06070A] font-display text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 group-hover:brightness-110 transition-all whitespace-nowrap">
-              <span>Explore Games</span>
-              <ChevronRight className="w-4 h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+            <div className="relative w-full min-h-[38px] sm:min-h-[44px] px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl apple-glass-yellow text-[#06070A] font-display text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 group-hover:brightness-110 transition-all whitespace-nowrap">
+              <span className="sm:hidden">Explore</span>
+              <span className="hidden sm:inline">Explore Games</span>
+              <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </div>
           </button>
 
@@ -595,7 +596,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('social')}
-            className="group relative overflow-hidden p-3.5 sm:p-5 rounded-[26px] apple-glass-surface border border-white/[0.1] hover:border-[#FACC15]/70 flex flex-col justify-between gap-4 text-left transition-all duration-200 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] shadow-[0_18px_45px_-24px_rgba(0,0,0,0.85)]"
+            className="group relative overflow-hidden p-3 sm:p-5 lg:p-6 rounded-[22px] sm:rounded-[26px] apple-glass-surface border border-white/[0.1] hover:border-[#FACC15]/70 flex flex-col justify-between gap-2.5 sm:gap-4 text-left transition-all duration-200 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] shadow-[0_18px_45px_-24px_rgba(0,0,0,0.85)]"
           >
             <div
               aria-hidden="true"
@@ -606,12 +607,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="pointer-events-none absolute -top-16 -right-16 w-36 h-36 rounded-full bg-yellow-400/[0.06] blur-2xl group-hover:bg-yellow-400/[0.12] transition-colors"
             />
 
-            <div className="relative space-y-3.5 w-full">
-              <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+            <div className="relative space-y-2.5 sm:space-y-3.5 w-full">
+              <div className="grid grid-cols-2 gap-1 sm:gap-2">
                 {socialPreviewItems.map((service) => (
                   <div
                     key={service.id}
-                    className="aspect-square rounded-2xl overflow-hidden bg-black/70 border border-white/[0.08]"
+                    className="aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-black/70 border border-white/[0.08]"
                   >
                     <SocialAppArtwork
                       id={service.id}
@@ -623,23 +624,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ))}
               </div>
 
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-[#FACC15]/90 text-[10px] sm:text-[11px] font-mono tabular-nums whitespace-nowrap">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <div className="space-y-0.5 sm:space-y-1">
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[#FACC15]/90 text-[10px] sm:text-[11px] font-mono tabular-nums whitespace-nowrap">
+                  <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span className="truncate">{socialCatalog.length} Apps · Digital</span>
                 </div>
-                <h3 className="font-display text-base sm:text-xl font-bold text-[#F8FAFC] leading-tight tracking-tight">
-                  Social &amp; App Services Box
+                <h3 className="font-display text-sm sm:text-xl font-bold text-[#F8FAFC] leading-tight tracking-tight truncate">
+                  <span className="sm:hidden">Social &amp; App</span>
+                  <span className="hidden sm:inline">Social &amp; App Services Box</span>
                 </h3>
-                <p className="text-[11px] sm:text-xs text-[#94A3B8] leading-snug line-clamp-2">
+                <p className="text-[10px] sm:text-xs text-[#94A3B8] leading-snug line-clamp-2">
                   Facebook, TikTok, Telegram, VPN &amp; Apps
                 </p>
               </div>
             </div>
 
-            <div className="relative w-full min-h-[44px] px-3 sm:px-4 py-2.5 rounded-2xl apple-glass-yellow text-[#06070A] font-display text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 group-hover:brightness-110 transition-all whitespace-nowrap">
-              <span>Open Social</span>
-              <ChevronRight className="w-4 h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+            <div className="relative w-full min-h-[38px] sm:min-h-[44px] px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl apple-glass-yellow text-[#06070A] font-display text-[11px] sm:text-sm font-extrabold flex items-center justify-center gap-1 sm:gap-1.5 group-hover:brightness-110 transition-all whitespace-nowrap">
+              <span className="sm:hidden">Open App</span>
+              <span className="hidden sm:inline">Open Social</span>
+              <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </div>
           </button>
         </div>
@@ -669,10 +672,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               >
                 <Icon className="w-4 h-4" />
               </span>
-              <span className="text-[11px] sm:text-xs font-semibold text-[#F8FAFC] leading-none whitespace-nowrap">
+              <span className="text-[11px] sm:text-xs font-semibold text-[#F8FAFC] leading-snug whitespace-nowrap">
                 {item.label}
               </span>
-              <span className="hidden sm:block text-[10px] text-[#64748B] leading-none">
+              <span className="hidden sm:block text-[10px] text-[#94A3B8] leading-snug">
                 {item.sub}
               </span>
             </button>
@@ -683,19 +686,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* 4. Unified Apple-Style Tools & Community Grid */}
       <section aria-label="Tools and Community" className="space-y-2.5">
         <div className="px-0.5">
-          <h2 className="font-display text-xs sm:text-sm font-bold text-[#94A3B8] tracking-wide uppercase">
+          <h2 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
             Tools &amp; Rewards
           </h2>
         </div>
 
-        <div className="rounded-[24px] apple-glass-surface border border-white/[0.09] overflow-hidden grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 divide-white/[0.06]">
+        <div className="rounded-[24px] apple-glass-surface border border-white/[0.09] overflow-hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 divide-white/[0.06]">
           {utilityLinks.map((item, idx) => {
             const Icon = item.icon;
-            const borderSm =
+            const borderResponsive =
               idx === 0
-                ? 'sm:border-b sm:border-r sm:border-white/[0.06]'
+                ? 'sm:border-b sm:border-r lg:border-b-0 sm:border-white/[0.06]'
                 : idx === 1
-                ? 'sm:border-b sm:border-white/[0.06]'
+                ? 'sm:border-b lg:border-b-0 lg:border-r sm:border-white/[0.06]'
                 : idx === 2
                 ? 'sm:border-r sm:border-white/[0.06]'
                 : '';
@@ -705,7 +708,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`min-h-[60px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer ${borderSm}`}
+                className={`min-h-[64px] px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer ${borderResponsive}`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center shrink-0">

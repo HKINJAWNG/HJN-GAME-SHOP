@@ -5,8 +5,11 @@ export const BRAND_LOGO_PATH = '/assets/aistudio/HJN_GAME_SHOP_-_LOGO__F8BBD5D__
 export const HERO_IMAGE_PATH = '/assets/aistudio/Picsart_26-12-12_08-20-04-698_ecc2eb68.jpg';
 export const SECONDARY_HERO_IMAGE_PATH = '/assets/hero_gaming_armory.jpg';
 export const INTRO_VIDEO_PATH = '/assets/intro_web.mp4';
-export const INTRO_VIDEO_FALLBACK_PATH =
-  '/assets/aistudio/GAME_SHOP_-_ADS_-_002__8774DD6__ac6fc8e1.mp4';
+export const INTRO_VIDEO_FALLBACK_PATH = '/assets/intro_web.mp4';
+export const DEFAULT_WELCOME_IMAGE_PATH =
+  '/assets/aistudio/IMG_20261220_135845_961_bfe59c5d.jpg';
+export const ADMIN_CHAT_AVATAR_PATH =
+  '/assets/aistudio/HJN_BOT_LOGO_DESIGN__2A2B1D1__a7e0757b.png';
 
 export const HERO_BANNERS = [
   {

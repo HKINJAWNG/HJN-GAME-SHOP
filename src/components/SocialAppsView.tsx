@@ -97,7 +97,7 @@ export const SocialAppsView: React.FC<SocialAppsViewProps> = ({
   }, [socialCatalog, activeFilter, quickFilter, flashGameIds, searchQuery, priceSort]);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-24 space-y-4">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       {/* Apple SaaS Segmented Interface Switcher: Games vs Social */}
       <div className="flex items-center gap-2.5">
         <button
@@ -131,12 +131,12 @@ export const SocialAppsView: React.FC<SocialAppsViewProps> = ({
       {/* Header Intro Card */}
       <div className="p-4 sm:p-5 rounded-[24px] apple-glass-surface border border-yellow-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
-          <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#FACC15] uppercase tracking-wider">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FACC15]">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Social &amp; App Services</span>
           </div>
           <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#F8FAFC] tracking-tight">
-            SOCIAL MEDIA, LIVE &amp; VPN STORE
+            Social Media, Live &amp; VPN Store
           </h1>
           <p className="text-xs text-[#94A3B8] leading-relaxed">
             Facebook, TikTok, Telegram, YouTube, Instagram, Bigo Live, Outline, Jump Jump နှင့် CapCut Pro ဝန်ဆောင်မှုများကို ၂၄ နာရီ မှာယူနိုင်ပါသည်။
@@ -255,7 +255,7 @@ export const SocialAppsView: React.FC<SocialAppsViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-3 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
           {filteredServices.map((service) => (
             <article
               key={service.id}

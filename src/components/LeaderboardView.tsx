@@ -76,7 +76,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
     entry ? (period === 'weekly' ? entry.weeklySpendMmk : entry.monthlySpendMmk) : 0;
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-5">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-44 lg:pb-28 space-y-5">
       {/* Header */}
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -218,7 +218,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       )}
 
       {/* Sticky Bottom Your Rank + Buy More Bar */}
-      <div className="fixed bottom-[64px] left-3 right-3 z-30 max-w-2xl mx-auto p-3 rounded-2xl apple-glass-surface border border-yellow-400/35 shadow-2xl flex items-center justify-between gap-3">
+      <div className="fixed bottom-[82px] lg:bottom-5 left-3 right-3 z-30 max-w-4xl mx-auto p-3 sm:p-3.5 rounded-2xl apple-glass-surface border border-yellow-400/35 shadow-2xl flex items-center justify-between gap-3 mb-[env(safe-area-inset-bottom)]">
         <div className="min-w-0">
           <div className="text-[10px] font-mono uppercase tracking-wider text-[#94A3B8]">
             Your Rank ({period === 'weekly' ? 'Weekly' : 'Monthly'})

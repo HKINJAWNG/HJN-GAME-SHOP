@@ -1,6 +1,6 @@
 import React from 'react';
-import { X, Wallet, ShoppingBag, ShieldCheck, Smartphone, Headphones } from 'lucide-react';
-import { BRAND_LOGO_PATH, HJN_SERVICES_SUMMARY } from '../data/shopData';
+import { X, Wallet, ShoppingBag } from 'lucide-react';
+import { DEFAULT_WELCOME_IMAGE_PATH } from '../data/shopData';
 
 export type NotificationMode =
   | 'register-guide'
@@ -11,6 +11,7 @@ export type NotificationMode =
 interface NotificationModalProps {
   mode: NotificationMode;
   accountName?: string;
+  welcomeImageUrl?: string;
   onSkip: () => void;
   onHideToday?: () => void;
   onStartRegister: () => void;
@@ -20,6 +21,7 @@ interface NotificationModalProps {
 export const NotificationModal: React.FC<NotificationModalProps> = ({
   mode,
   accountName,
+  welcomeImageUrl,
   onSkip,
   onHideToday,
   onStartRegister,
@@ -27,11 +29,16 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 }) => {
   if (!mode) return null;
 
+  const resolvedWelcomeImage =
+    welcomeImageUrl && welcomeImageUrl.trim()
+      ? welcomeImageUrl.trim()
+      : DEFAULT_WELCOME_IMAGE_PATH;
+
   const headerConfig =
     mode === 'register-guide'
       ? {
-          title: 'Account ဖွင့်နည်း လမ်းညွှန်',
-          subtitle: 'HJN GAME SHOP 24/7 Self-Service',
+          title: 'HJN GAME SHOP မှ ကြိုဆိုပါတယ်',
+          subtitle: '24/7 Self Top-Up & Reseller Price',
         }
       : mode === 'post-register-guide'
       ? {
@@ -50,27 +57,19 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       aria-modal="true"
       aria-labelledby="notif-holder-title"
     >
-      <div className="relative w-full max-w-[400px] rounded-[28px] apple-glass-surface border border-white/[0.16] p-6 space-y-5 shadow-2xl">
+      <div className="relative w-full max-w-[390px] rounded-[28px] apple-glass-surface border border-white/[0.16] p-5 space-y-4 shadow-2xl">
         {/* Top-Right Close Button */}
         <button
           type="button"
           onClick={onSkip}
-          aria-label="Skip"
-          className="absolute top-4 right-4 w-8 h-8 rounded-full apple-glass-panel border border-white/[0.14] hover:border-[#FACC15]/60 flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] transition-colors cursor-pointer"
+          aria-label="ပိတ်မည်"
+          className="absolute top-3.5 right-3.5 z-10 w-8 h-8 rounded-full bg-black/55 backdrop-blur-md border border-white/[0.18] hover:border-[#FACC15]/70 flex items-center justify-center text-[#E2E8F0] hover:text-[#FACC15] transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Clean Apple-Style Centered Brand Header */}
-        <div className="flex flex-col items-center text-center pt-1">
-          <div className="w-12 h-12 rounded-2xl overflow-hidden border border-yellow-400/45 bg-black/70 shadow-md mb-3">
-            <img
-              src={BRAND_LOGO_PATH}
-              alt="HJN GAME SHOP"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
+        {/* Clean Header */}
+        <div className="text-center pr-6 pl-6 pt-0.5">
           <h2
             id="notif-holder-title"
             className="font-display text-base sm:text-lg font-bold text-[#F8FAFC] tracking-tight"
@@ -80,33 +79,21 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
           <p className="text-xs text-[#FACC15] font-medium mt-0.5">{headerConfig.subtitle}</p>
         </div>
 
-        {/* Neat Unified Apple List Container */}
-        {mode === 'register-guide' && (
-          <div className="rounded-2xl apple-glass-panel border border-white/[0.1] divide-y divide-white/[0.08]">
-            <div className="p-3.5 flex items-start gap-3">
-              <span className="w-6 h-6 rounded-full apple-glass-yellow text-[#06070A] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                1
-              </span>
-              <p className="text-xs text-[#E2E8F0] leading-relaxed">
-                Wallet စနစ်နှင့် Game Item များ ဝယ်ယူနိုင်ရန် အမည်၊ ဖုန်းနံပါတ်၊ Email ဖြင့် Account Register ပြုလုပ်ပါ။
-              </p>
-            </div>
-            <div className="p-3.5 flex items-start gap-3">
-              <span className="w-6 h-6 rounded-full apple-glass-yellow-tint border border-yellow-400/30 text-[#FACC15] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                2
-              </span>
-              <p className="text-xs text-[#E2E8F0] leading-relaxed">
-                KBZ Pay, Wave Pay, AYA PAY, UAB PAY တို့ဖြင့် ၁၅ မိနစ်အတွင်း ငွေဖြည့်သွင်းနိုင်ပါသည်။
-              </p>
-            </div>
-            <div className="p-3.5 flex items-start gap-3">
-              <span className="w-6 h-6 rounded-full apple-glass-yellow-tint border border-yellow-400/30 text-[#FACC15] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                3
-              </span>
-              <p className="text-xs text-[#E2E8F0] leading-relaxed">
-                Android APK App နှင့် iOS/Browser (www.hjngameshop.ai.studio) တို့တွင် အကောင့်တစ်ခုတည်းဖြင့် ၂၄ နာရီ ဝယ်ယူနိုင်ပါသည်။
-              </p>
-            </div>
+        {/* 1:1 Square Welcome Image for Welcome & Register Guide */}
+        {(mode === 'returning-services' || mode === 'register-guide') && (
+          <div className="w-full max-w-[320px] mx-auto aspect-square rounded-2xl overflow-hidden border border-yellow-400/35 bg-[#090A0E] shadow-lg">
+            <img
+              src={resolvedWelcomeImage}
+              alt="HJN GAME SHOP Welcome"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.src !== window.location.origin + DEFAULT_WELCOME_IMAGE_PATH) {
+                  img.src = DEFAULT_WELCOME_IMAGE_PATH;
+                }
+              }}
+            />
           </div>
         )}
 
@@ -140,28 +127,12 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
           </div>
         )}
 
-        {mode === 'returning-services' && (
-          <div className="rounded-2xl apple-glass-panel border border-white/[0.1] divide-y divide-white/[0.08]">
-            {HJN_SERVICES_SUMMARY.map((line, i) => {
-              const Icon = i === 0 ? Smartphone : i === 1 ? ShieldCheck : Headphones;
-              return (
-                <div key={i} className="p-3.5 flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-xl apple-glass-yellow-tint border border-yellow-400/30 flex items-center justify-center shrink-0 mt-0.5">
-                    <Icon className="w-3.5 h-3.5 text-[#FACC15]" />
-                  </span>
-                  <p className="text-xs text-[#E2E8F0] leading-relaxed">{line}</p>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
         {/* Clean Action Bar */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={onSkip}
-            className="py-2.5 px-4 rounded-full apple-glass-panel border border-white/[0.14] text-xs font-semibold text-[#CBD5E1] hover:text-[#FACC15] transition-colors cursor-pointer"
+            className="apple-press py-2.5 px-4 rounded-full apple-glass-panel border border-white/[0.14] text-xs font-semibold text-[#CBD5E1] hover:text-[#FACC15] transition-colors cursor-pointer"
           >
             Skip
           </button>
@@ -170,7 +141,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             <button
               type="button"
               onClick={onStartRegister}
-              className="py-2.5 px-4 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
+              className="apple-press py-2.5 px-4 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
             >
               Account ဖွင့်မည်
             </button>
@@ -180,7 +151,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             <button
               type="button"
               onClick={onGoToWallet}
-              className="py-2.5 px-4 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
+              className="apple-press py-2.5 px-4 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
             >
               Wallet ငွေဖြည့်မည်
             </button>
@@ -190,7 +161,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             <button
               type="button"
               onClick={onSkip}
-              className="py-2.5 px-4 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
+              className="apple-press py-2.5 px-4 rounded-full apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 transition-all cursor-pointer"
             >
               စတင်ဝယ်ယူမည်
             </button>

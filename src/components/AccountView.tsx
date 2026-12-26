@@ -233,7 +233,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   if (loadingUserData && !account) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-4" aria-busy="true">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4" aria-busy="true">
         <div className="h-44 rounded-[24px] apple-glass-surface border border-white/[0.12] p-5 space-y-4">
           <div className="h-4 w-32 rounded-lg bg-white/10" />
           <div className="h-8 w-44 rounded-lg bg-white/10" />
@@ -251,7 +251,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   if (!account) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-6 pb-36">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-36 lg:pb-16">
         <div className="p-6 rounded-[24px] apple-glass-surface border border-white/[0.14] text-center space-y-4">
           <div className="w-12 h-12 mx-auto rounded-2xl apple-glass-yellow text-[#06070A] flex items-center justify-center">
             <UserPlus className="w-6 h-6" />
@@ -304,7 +304,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const vip = getVipTierInfo(effectiveTotalSpent);
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-36 space-y-5">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-5">
       {/* Apple Yellow Glass MEMBER CARD */}
       <div className="relative overflow-hidden rounded-[24px] p-5 apple-glass-yellow text-[#06070A]">
         <div

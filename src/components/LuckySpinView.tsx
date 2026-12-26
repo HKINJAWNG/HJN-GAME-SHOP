@@ -251,7 +251,7 @@ export const LuckySpinView: React.FC<LuckySpinViewProps> = ({
   };
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-4">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       {/* Compact Back Row */}
       <div className="flex items-center justify-between gap-2">
         <button

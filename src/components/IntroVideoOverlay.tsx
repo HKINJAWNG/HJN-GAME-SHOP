@@ -157,17 +157,6 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
         />
       </video>
 
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          finishIntro();
-        }}
-        className="fixed bottom-4 right-4 z-20 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-white/85 cursor-pointer transition-colors"
-      >
-        Skip
-      </button>
-
       {/* Edge-to-Edge Subtle Bottom Progress Bar */}
       <div className="fixed bottom-0 inset-x-0 z-20 h-1 bg-white/[0.1] pointer-events-none">
         <div

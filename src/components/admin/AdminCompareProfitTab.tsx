@@ -204,8 +204,8 @@ export const AdminCompareProfitTab: React.FC<AdminCompareProfitTabProps> = ({
   );
 
   const [supplierSource, setSupplierSource] = useState<SupplierSource>('mmk');
-  const [soSupplierUrl, setSoSupplierUrl] = useState('https://www.sogameshop.com');
-  const [soUrlDraft, setSoUrlDraft] = useState('https://www.sogameshop.com');
+  const [soSupplierUrl, setSoSupplierUrl] = useState('https://so.miniapp.zone');
+  const [soUrlDraft, setSoUrlDraft] = useState('https://so.miniapp.zone');
   const [savingSoUrl, setSavingSoUrl] = useState(false);
   const [showSitePreview, setShowSitePreview] = useState(false);
   const [draftPackages, setDraftPackages] = useState<ItemPackage[]>([]);
@@ -278,7 +278,7 @@ export const AdminCompareProfitTab: React.FC<AdminCompareProfitTabProps> = ({
     const clean = soUrlDraft.trim();
     if (!clean.startsWith('https://')) {
       playErrorSound();
-      onToast('error', 'HTTPS URL အစစ်ကိုသာ ထည့်သွင်းပါ (ဥပမာ - https://www.sogameshop.com)');
+      onToast('error', 'HTTPS URL အစစ်ကိုသာ ထည့်သွင်းပါ (ဥပမာ - https://so.miniapp.zone)');
       return;
     }
     setSavingSoUrl(true);
@@ -353,10 +353,18 @@ export const AdminCompareProfitTab: React.FC<AdminCompareProfitTabProps> = ({
         packages: syncedPkgs,
       });
       playTopUpSuccessSound();
+      const srvLabel =
+        res.syncedServers && res.syncedServers.length > 0
+          ? ` · Servers: ${res.syncedServers.join(', ')}`
+          : '';
+      const srvUpdates =
+        typeof res.serverUpdatesCount === 'number' && res.serverUpdatesCount > 0
+          ? ` (+${res.serverUpdatesCount} server prices)`
+          : '';
       onToast(
         'success',
         `${selectedHjnGame.title} · ${source === 'sogameshop' ? 'So Game Shop' : 'MMK GAME SHOP'} Sync ပြီးပါပြီ`,
-        `Matched ${res.matchedCount}/${syncedPkgs.length} items · Updated ${res.changes.length} prices`
+        `Matched ${res.matchedCount}/${syncedPkgs.length} items · Updated ${res.changes.length} changes${srvUpdates}${srvLabel}`
       );
       setSupplierSource(source);
       void loadCompetitor(res.slug, false, source);
@@ -678,7 +686,7 @@ export const AdminCompareProfitTab: React.FC<AdminCompareProfitTabProps> = ({
                   type="url"
                   value={soUrlDraft}
                   onChange={(e) => setSoUrlDraft(e.target.value)}
-                  placeholder="https://www.sogameshop.com"
+                  placeholder="https://so.miniapp.zone"
                   aria-label="So Game Shop URL"
                   className="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-white/[0.14] focus:border-emerald-400 text-xs font-mono text-[#F8FAFC] focus:outline-none"
                 />

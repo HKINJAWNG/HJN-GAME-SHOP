@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -93,11 +93,22 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
     [savedGameIds, selectedGame?.id]
   );
 
+  const lookupSeqRef = useRef(0);
+  const autoCheckTimerRef = useRef<number | null>(null);
+  const lastAutoCheckedKeyRef = useRef<string>('');
+
   const handleSelectCheckerGame = (nextGame: GameProduct) => {
+    lookupSeqRef.current += 1;
+    if (autoCheckTimerRef.current) {
+      window.clearTimeout(autoCheckTimerRef.current);
+      autoCheckTimerRef.current = null;
+    }
+    lastAutoCheckedKeyRef.current = '';
     setSelectedGameId(nextGame.id);
     setSelectedServer(nextGame.serverOptions?.[0]?.name ?? 'Global');
     setLookupResult(null);
     setLookupError('');
+    setCheckingId(false);
     setSavedNotice('');
     const saved = savedGameIds.find((s) => s.gameId === nextGame.id);
     if (saved) {
@@ -109,31 +120,97 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
     }
   };
 
+  const runPlayerLookup = useCallback(
+    async (
+      targetGame: GameProduct,
+      rawId: string,
+      rawZone: string,
+      region: string,
+      playFeedback: boolean
+    ) => {
+      const seq = ++lookupSeqRef.current;
+      const cleanId = rawId.trim();
+      const cleanZone = rawZone.trim();
+      setLookupError('');
+      setLookupResult(null);
+      setCheckingId(true);
+      try {
+        const res = await lookupPlayerProfileAsync(
+          targetGame.id,
+          cleanId,
+          cleanZone,
+          targetGame.requiresZoneId,
+          region
+        );
+        if (seq !== lookupSeqRef.current) return;
+        setLookupResult(res);
+        if (!res.found) {
+          if (playFeedback) playErrorSound();
+          setLookupError(res.error || 'Player ID အချက်အလက် မမှန်ကန်ပါ။');
+        } else if (playFeedback) {
+          playNotificationSound();
+        }
+      } finally {
+        if (seq === lookupSeqRef.current) {
+          setCheckingId(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Real-time debounced auto-lookup when user finishes typing a valid Player ID (and Zone ID if required)
+  useEffect(() => {
+    if (activeTab !== 'id-check' || !selectedGame) return;
+    if (autoCheckTimerRef.current) {
+      window.clearTimeout(autoCheckTimerRef.current);
+      autoCheckTimerRef.current = null;
+    }
+
+    const cleanId = playerId.trim();
+    const cleanZone = zoneId.trim();
+    const isNumericStrict = ['mlbb', 'pubg', 'freefire', 'hok'].includes(selectedGame.id);
+    const idReady = isNumericStrict
+      ? /^\d{5,20}$/.test(cleanId)
+      : cleanId.length >= 4;
+    const zoneReady = !selectedGame.requiresZoneId
+      ? true
+      : selectedGame.id === 'mlbb'
+        ? /^\d{2,10}$/.test(cleanZone)
+        : cleanZone.length >= 2;
+
+    if (!idReady || !zoneReady) {
+      lastAutoCheckedKeyRef.current = '';
+      return;
+    }
+
+    const key = `${selectedGame.id}|${cleanId}|${cleanZone}|${selectedServer}`;
+    if (lastAutoCheckedKeyRef.current === key) return;
+
+    autoCheckTimerRef.current = window.setTimeout(() => {
+      lastAutoCheckedKeyRef.current = key;
+      void runPlayerLookup(selectedGame, cleanId, cleanZone, selectedServer, false);
+    }, 700);
+
+    return () => {
+      if (autoCheckTimerRef.current) {
+        window.clearTimeout(autoCheckTimerRef.current);
+        autoCheckTimerRef.current = null;
+      }
+    };
+  }, [activeTab, playerId, runPlayerLookup, selectedGame, selectedServer, zoneId]);
+
   const handleCheckPlayerId = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedGame) return;
-    setLookupError('');
-    setLookupResult(null);
-    setCheckingId(true);
-    try {
-      const res = await lookupPlayerProfileAsync(
-        selectedGame.id,
-        playerId,
-        zoneId,
-        selectedGame.requiresZoneId,
-        selectedServer,
-        gameSavedIds
-      );
-      setLookupResult(res);
-      if (!res.found) {
-        playErrorSound();
-        setLookupError(res.error || 'Player ID အချက်အလက် မမှန်ကန်ပါ။');
-      } else {
-        playNotificationSound();
-      }
-    } finally {
-      setCheckingId(false);
+    if (autoCheckTimerRef.current) {
+      window.clearTimeout(autoCheckTimerRef.current);
+      autoCheckTimerRef.current = null;
     }
+    const cleanId = playerId.trim();
+    const cleanZone = zoneId.trim();
+    lastAutoCheckedKeyRef.current = `${selectedGame.id}|${cleanId}|${cleanZone}|${selectedServer}`;
+    await runPlayerLookup(selectedGame, cleanId, cleanZone, selectedServer, true);
   };
 
   const handleSaveCheckedId = () => {
@@ -219,7 +296,7 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
   }, [zodiacPower]);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-20 space-y-4">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 pb-36 lg:pb-16 space-y-4">
       {/* Header */}
       <div className="rounded-[24px] p-4 sm:p-5 apple-glass-yellow text-[#06070A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -260,14 +337,14 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[64px] p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-all ${
+              className={`min-h-[64px] p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors ${
                 active
                   ? 'apple-glass-yellow text-[#06070A] border-[#FACC15] font-extrabold shadow-md'
-                  : 'apple-glass-panel text-[#CBD5E1] border-white/[0.1] hover:border-[#FACC15]/55 hover:text-[#FACC15]'
+                  : 'bg-white/[0.06] text-[#E2E8F0] border-white/[0.12] hover:border-[#FACC15]/55 hover:text-[#FACC15]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="text-[11px] font-semibold leading-tight">{tab.label}</span>
+              <span className="text-[11px] font-semibold leading-snug">{tab.label}</span>
             </button>
           );
         })}
@@ -306,10 +383,10 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                     key={g.id}
                     type="button"
                     onClick={() => handleSelectCheckerGame(g)}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       active
                         ? 'apple-glass-yellow text-[#06070A] border-[#FACC15]'
-                        : 'apple-glass-panel text-[#CBD5E1] border-white/[0.1] hover:border-[#FACC15]/55'
+                        : 'bg-white/[0.06] text-[#E2E8F0] border-white/[0.12] hover:border-[#FACC15]/55'
                     }`}
                   >
                     <span className="w-5 h-5 rounded-md overflow-hidden shrink-0">
@@ -333,12 +410,20 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                   key={saved.id}
                   type="button"
                   onClick={() => {
-                    setPlayerId(saved.playerId);
-                    setZoneId(saved.zoneId ?? '');
+                    const nextId = saved.playerId;
+                    const nextZone = saved.zoneId ?? '';
+                    lastAutoCheckedKeyRef.current = '';
+                    setPlayerId(nextId);
+                    setZoneId(nextZone);
+                    setLookupResult(null);
+                    setLookupError('');
+                    if (selectedGame) {
+                      lastAutoCheckedKeyRef.current = `${selectedGame.id}|${nextId.trim()}|${nextZone.trim()}|${selectedServer}`;
+                      void runPlayerLookup(selectedGame, nextId, nextZone, selectedServer, true);
+                    }
                   }}
                   className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-yellow-400/15 border border-white/[0.12] text-[11px] font-mono text-[#FACC15] cursor-pointer"
                 >
-                  {saved.playerName ? `${saved.playerName} · ` : ''}
                   {saved.playerId}
                   {saved.zoneId ? ` (${saved.zoneId})` : ''}
                 </button>
@@ -355,7 +440,11 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                 <input
                   type="text"
                   value={playerId}
-                  onChange={(e) => setPlayerId(e.target.value)}
+                  onChange={(e) => {
+                    setPlayerId(e.target.value);
+                    setLookupResult(null);
+                    setLookupError('');
+                  }}
                   placeholder={selectedGame.idPlaceholder}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/[0.14] focus:border-[#FACC15] text-sm font-mono text-[#F8FAFC] focus:outline-none"
                 />
@@ -369,7 +458,11 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                   <input
                     type="text"
                     value={zoneId}
-                    onChange={(e) => setZoneId(e.target.value)}
+                    onChange={(e) => {
+                      setZoneId(e.target.value);
+                      setLookupResult(null);
+                      setLookupError('');
+                    }}
                     placeholder={selectedGame.zonePlaceholder ?? 'Server'}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/[0.14] focus:border-[#FACC15] text-sm font-mono text-center text-[#F8FAFC] focus:outline-none"
                   />
@@ -383,7 +476,7 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                 <select
                   value={selectedServer}
                   onChange={(e) => setSelectedServer(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#0D0F15] border border-white/[0.14] focus:border-[#FACC15] text-sm text-[#F8FAFC] focus:outline-none"
+                  className="w-full min-h-[46px] px-3 py-2.5 rounded-xl bg-[#0D0F15] border border-white/[0.14] focus:border-[#FACC15] text-sm text-[#F8FAFC] focus:outline-none"
                 >
                   {(selectedGame.serverOptions ?? [{ name: 'Global', flag: '🌐' }]).map((srv) => (
                     <option key={srv.name} value={srv.name}>
@@ -399,12 +492,12 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
               <button
                 type="submit"
                 disabled={checkingId}
-                className="px-5 py-2.5 min-h-[42px] rounded-xl apple-glass-yellow text-xs font-extrabold text-[#06070A] hover:brightness-110 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                className="relative z-10 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#FDE047] active:scale-[0.98] text-xs font-extrabold text-[#06070A] shadow-[0_8px_22px_-8px_rgba(250,204,21,0.45)] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 {checkingId ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#06070A]" />
                 ) : (
-                  <UserCheck className="w-4 h-4" />
+                  <UserCheck className="w-4 h-4 text-[#06070A]" />
                 )}
                 <span>{checkingId ? 'စစ်ဆေးနေသည်...' : 'Game ID စစ်ဆေးမည်'}</span>
               </button>
@@ -413,7 +506,7 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveCheckedId}
-                  className="px-4 py-2.5 min-h-[42px] rounded-xl apple-glass-panel border border-white/[0.14] text-xs font-bold text-[#FACC15] hover:border-[#FACC15] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.16] text-xs font-bold text-[#FACC15] hover:border-[#FACC15] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Bookmark className="w-3.5 h-3.5" />
                   <span>Save ID</span>
@@ -424,7 +517,7 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectGameToShop(selectedGame)}
-                  className="px-4 py-2.5 min-h-[42px] rounded-xl apple-glass-panel border border-yellow-400/35 text-xs font-bold text-[#F8FAFC] hover:text-[#FACC15] inline-flex items-center gap-1.5 cursor-pointer ml-auto"
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-yellow-400/35 text-xs font-bold text-[#F8FAFC] hover:text-[#FACC15] inline-flex items-center gap-1.5 cursor-pointer ml-auto transition-colors"
                 >
                   <span>{selectedGame.title} ဝယ်ယူရန်</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -448,14 +541,28 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
           )}
 
           {lookupResult?.found && (
-            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/35 space-y-3">
+            <div
+              className={`p-4 rounded-2xl border space-y-3 ${
+                lookupResult.playerName
+                  ? 'bg-emerald-500/10 border-emerald-400/35'
+                  : 'bg-amber-500/10 border-amber-400/30'
+              }`}
+            >
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                  <div>
-                    <div className="text-xs font-bold text-emerald-300">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2
+                    className={`w-5 h-5 shrink-0 ${
+                      lookupResult.playerName ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div
+                      className={`text-xs sm:text-sm font-bold truncate ${
+                        lookupResult.playerName ? 'text-emerald-200' : 'text-amber-200'
+                      }`}
+                    >
                       {lookupResult.playerName
-                        ? `IGN: ${lookupResult.playerName}`
+                        ? lookupResult.playerName
                         : `${selectedGame.title} ID Format Verified`}
                     </div>
                     <div className="text-[11px] font-mono text-[#CBD5E1] mt-0.5">
@@ -466,12 +573,22 @@ export const GameIdCheckerView: React.FC<GameIdCheckerViewProps> = ({
                   </div>
                 </div>
 
-                {lookupResult.formatOnly && !lookupResult.playerName && (
-                  <span className="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/[0.12] text-[10px] font-semibold text-[#CBD5E1]">
-                    ID Format မှန်ကန်ပါသည်
+                {lookupResult.playerName ? (
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300 shrink-0">
+                    ✓ Live Verified IGN
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[10px] font-semibold text-amber-200 shrink-0">
+                    ID Format Verified Only
                   </span>
                 )}
               </div>
+
+              {lookupResult.formatOnly && !lookupResult.playerName && lookupResult.notice && (
+                <div className="text-[11px] text-amber-100/90 leading-relaxed pt-1 border-t border-white/[0.08]">
+                  {lookupResult.notice}
+                </div>
+              )}
 
               {selectedGame.id === 'mlbb' && lookupResult.weeklyPassAvailable !== undefined && (
                 <div className="pt-2 border-t border-white/[0.1] flex items-center justify-between text-xs">

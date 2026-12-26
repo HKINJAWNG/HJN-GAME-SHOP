@@ -1613,11 +1613,12 @@ export async function fetchAdminDashboardFromFirestore(
     }
   };
 
-  const allowTx = role === 'owner' || role === 'wallet_admin';
-  const allowOrders = role === 'owner' || role === 'order_staff';
-  const allowUsers = role === 'owner';
-  const allowTickets = role === 'owner' || role === 'wallet_admin' || role === 'order_staff';
-  const allowAnnouncements = role === 'owner' || role === 'price_manager';
+  const isFullAdmin = role === 'super_admin' || role === 'owner';
+  const allowTx = isFullAdmin || role === 'wallet_admin';
+  const allowOrders = isFullAdmin || role === 'order_staff';
+  const allowUsers = isFullAdmin;
+  const allowTickets = isFullAdmin || role === 'wallet_admin' || role === 'order_staff';
+  const allowAnnouncements = isFullAdmin || role === 'price_manager';
 
   const [txSnap, ordSnap, usrSnap, tktSnap, annSnap] = await Promise.all([
     allowTx ? fetchCollectionOrdered('topups', 150) : Promise.resolve(null),
@@ -1662,11 +1663,12 @@ export function subscribeAdminDashboard(
   const emit = () => onUpdate(buildAdminDashboard(state));
   const unsubs: Unsubscribe[] = [];
 
-  const allowTx = role === 'owner' || role === 'wallet_admin';
-  const allowOrders = role === 'owner' || role === 'order_staff';
-  const allowUsers = role === 'owner';
-  const allowTickets = role === 'owner' || role === 'wallet_admin' || role === 'order_staff';
-  const allowAnnouncements = role === 'owner' || role === 'price_manager';
+  const isFullAdmin = role === 'super_admin' || role === 'owner';
+  const allowTx = isFullAdmin || role === 'wallet_admin';
+  const allowOrders = isFullAdmin || role === 'order_staff';
+  const allowUsers = isFullAdmin;
+  const allowTickets = isFullAdmin || role === 'wallet_admin' || role === 'order_staff';
+  const allowAnnouncements = isFullAdmin || role === 'price_manager';
 
   if (allowTx) {
     unsubs.push(

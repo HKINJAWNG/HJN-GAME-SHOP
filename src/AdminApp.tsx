@@ -4,7 +4,6 @@ import { ExternalLink, Moon, Shield, Sun } from 'lucide-react';
 import { auth, consumeGoogleRedirectResult } from './firebase';
 import { AdminView } from './components/AdminView';
 import { DynamicToast, ToastPayload, ToastVariant } from './components/DynamicToast';
-import { IntroVideoOverlay } from './components/IntroVideoOverlay';
 import { BRAND_LOGO_PATH, GAME_PRODUCTS } from './data/shopData';
 import {
   getDefaultAndroidApkConfig,
@@ -31,7 +30,6 @@ const ADMIN_THEME_KEY = 'hjn_admin_theme';
 export function AdminApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [showIntroVideo, setShowIntroVideo] = useState(true);
   const [entryNonce] = useState<number>(1);
   const [catalogOverrides, setCatalogOverrides] = useState<Record<string, CatalogGameOverride>>(
     {}
@@ -136,13 +134,8 @@ export function AdminApp() {
     window.location.href = '/';
   }, []);
 
-  const handleIntroComplete = useCallback(() => {
-    setShowIntroVideo(false);
-  }, []);
-
   return (
     <div className="min-h-screen flex flex-col text-[#F8FAFC] relative isolate overflow-x-clip">
-      {showIntroVideo && <IntroVideoOverlay onComplete={handleIntroComplete} />}
       {/* Signature HJN Vibrant Blurred Yellow Gradient Backdrop */}
       <div aria-hidden="true" className="hjn-grid-backdrop">
         <div className="hjn-grid-ambient" />
@@ -154,9 +147,7 @@ export function AdminApp() {
 
       <DynamicToast toast={toast} onDismiss={() => setToast(null)} />
 
-      {!showIntroVideo && (
-        <>
-          {/* Standalone Admin Console Top Bar */}
+      {/* Standalone Admin Console Top Bar */}
           <header className="sticky top-0 z-30 border-b border-white/[0.11] bg-[#07080C]/78 backdrop-blur-2xl shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
             <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -229,9 +220,7 @@ export function AdminApp() {
                 onToast={showToast}
               />
             )}
-          </main>
-        </>
-      )}
+      </main>
     </div>
   );
 }

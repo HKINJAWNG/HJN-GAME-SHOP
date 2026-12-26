@@ -1,4 +1,9 @@
-export type AdminRole = 'owner' | 'wallet_admin' | 'order_staff' | 'price_manager';
+export type AdminRole =
+  | 'super_admin'
+  | 'owner'
+  | 'wallet_admin'
+  | 'order_staff'
+  | 'price_manager';
 
 export type AdminTabId =
   | 'topups'
@@ -13,6 +18,7 @@ export type AdminTabId =
   | 'compare'
   | 'users'
   | 'updates'
+  | 'guides'
   | 'tickets'
   | 'team'
   | 'audit';
@@ -29,36 +35,52 @@ export interface AdminRoleMeta {
 }
 
 export const ALL_ADMIN_ROLES: AdminRole[] = [
+  'super_admin',
   'owner',
   'wallet_admin',
   'order_staff',
   'price_manager',
 ];
 
+const FULL_ADMIN_TABS: AdminTabId[] = [
+  'topups',
+  'orders',
+  'catalog',
+  'flash',
+  'promo',
+  'payments',
+  'banners',
+  'contacts',
+  'sheets',
+  'compare',
+  'users',
+  'updates',
+  'guides',
+  'tickets',
+  'team',
+  'audit',
+];
+
 export const ADMIN_ROLE_META: Record<AdminRole, AdminRoleMeta> = {
+  super_admin: {
+    id: 'super_admin',
+    label: 'Super Admin',
+    labelMm: 'Super Admin',
+    descriptionMm:
+      'အမြင့်ဆုံး ခွင့်ပြုချက် — Admin Passcode ပြောင်းလဲ/Reset လုပ်ခွင့် အပါအဝင် စနစ်တစ်ခုလုံး စီမံခန့်ခွဲခွင့်။',
+    badgeColor: 'text-amber-200 border-amber-300/60 bg-amber-400/20',
+    tabs: FULL_ADMIN_TABS,
+    defaultTab: 'topups',
+    allowedTelegramKinds: ['topup', 'order', 'support'],
+  },
   owner: {
     id: 'owner',
-    label: 'Owner',
-    labelMm: 'Owner / Super Admin',
-    descriptionMm: 'စနစ်တစ်ခုလုံး စီမံခွင့်၊ အရင်း/အမြတ်၊ Staff Allowlist၊ Audit Log နှင့် Delete/Reset ခွင့်ပြုချက် အပြည့်အစုံ။',
+    label: 'Owner Admin',
+    labelMm: 'Owner Admin',
+    descriptionMm:
+      'Admin Passcode ပြောင်းလဲခြင်းမှလွဲ၍ ကျန်သည့် စနစ်အားလုံး (Orders, Wallet, Catalog, Staff, Audit) စီမံခန့်ခွဲခွင့်။',
     badgeColor: 'text-[#FACC15] border-[#FACC15]/45 bg-[#FACC15]/12',
-    tabs: [
-      'topups',
-      'orders',
-      'catalog',
-      'flash',
-      'promo',
-      'payments',
-      'banners',
-      'contacts',
-      'sheets',
-      'compare',
-      'users',
-      'updates',
-      'tickets',
-      'team',
-      'audit',
-    ],
+    tabs: FULL_ADMIN_TABS,
     defaultTab: 'topups',
     allowedTelegramKinds: ['topup', 'order', 'support'],
   },
@@ -88,15 +110,19 @@ export const ADMIN_ROLE_META: Record<AdminRole, AdminRoleMeta> = {
     labelMm: 'ဈေးနှုန်း & Catalog Manager',
     descriptionMm: 'Game Item ဈေးနှုန်း၊ ပုံ၊ Banner၊ Flash Deal၊ Promo Code နှင့် Update သတင်းများ စီမံခွင့်သာ။',
     badgeColor: 'text-violet-300 border-violet-400/40 bg-violet-500/12',
-    tabs: ['catalog', 'flash', 'promo', 'banners', 'updates', 'compare', 'audit'],
+    tabs: ['catalog', 'flash', 'promo', 'banners', 'updates', 'guides', 'compare', 'audit'],
     defaultTab: 'catalog',
     allowedTelegramKinds: [],
   },
 };
 
-export const BOOTSTRAP_OWNER_EMAILS: readonly string[] = [
+export const BOOTSTRAP_SUPER_ADMIN_EMAILS: readonly string[] = [
   'evankumreng1965@gmail.com',
   'hjngameshop@gmail.com',
+];
+
+export const BOOTSTRAP_OWNER_EMAILS: readonly string[] = [
+  'windking.kdev@gmail.com',
 ];
 
 export function normalizeAdminEmail(email: string): string {
@@ -113,11 +139,20 @@ export function adminEmailToKey(email: string): string {
 
 export function isAdminRole(value: unknown): value is AdminRole {
   return (
+    value === 'super_admin' ||
     value === 'owner' ||
     value === 'wallet_admin' ||
     value === 'order_staff' ||
     value === 'price_manager'
   );
+}
+
+export function isSuperAdminRole(role?: AdminRole | null): boolean {
+  return role === 'super_admin';
+}
+
+export function isOwnerOrSuperAdmin(role?: AdminRole | null): boolean {
+  return role === 'super_admin' || role === 'owner';
 }
 
 export function getAllowedTabsForRole(role: AdminRole): AdminTabId[] {
@@ -165,6 +200,7 @@ export interface AdminAuditLogEntry {
     | 'promo'
     | 'flash'
     | 'user'
+    | 'guide'
     | 'system';
   targetId: string;
   summary: string;
